@@ -41,7 +41,7 @@
            header 含 h2 与简介。各 section 有唯一 id 和 h3，dl 解释函数，figure 放复制片段。
            问答用 details。nav.connections 链接其他专题，nav.history 反向链接时间线主干。
            目录、页内导航、搜索和复制按钮自动生成。后续直接完善相关段落，保留旧链接。 -->
-      <article id="oled" class="recipe" data-group="外设使用" data-keys="SSD1306 · U8g2 · begin() · sendBuffer()">
+      <article id="oled" class="recipe" data-group="外设使用" data-keys="SSD1306 · U8g2 · begin() · sendBuffer() · reflashOLED · currentPage · 翻页">
         <header>
           <h2>OLED 接线与初始化</h2>
           <p>从四根线到第一帧，弄清 oled 对象在哪里创建、引脚怎样传给库。</p>
@@ -116,6 +116,31 @@ void loop() {}</code></pre>
             <dt><code>oled.sendBuffer()</code></dt><dd>文字和图形全部画完后发送整帧。翻页或定时重画时，重复清空、绘制、发送三步。</dd>
           </dl>
         </section>
+        <section id="oled-pages">
+          <h3>定时采样与按键翻页怎样共用刷新</h3>
+          <p>拆分后让 Display.cpp 保留唯一的 oled 对象。setup 里只调用一次 initOLED()。绘制文字前要设字体，若每页各自选字体，就可以省掉初始化中重复的选择。清缓冲不会代替选字体。</p>
+          <p>下段假定已包含 Arduino.h、button/Button.h、wifi/WiFiManager.h 和 display/Display.h，且初始化了按键、网络和屏幕。<a href="#modules-display">显示接口</a>按第二个参数接收页号，调用方持有数据。与已有全局变量重名时只保留一份。</p>
+          <figure>
+              <figcaption>loop() 函数体 · 拆分后按参数传页号的改写</figcaption>
+              <pre><code>static unsigned long lastSample = 0;
+static uint8_t currentPage = 0;
+static WiFiInfo info{};
+bool refresh = false;
+const unsigned long now = millis();
+
+if (now - lastSample &gt;= 1000UL) {
+  lastSample = now;
+  info = manageWifiInfo();
+  refresh = true;
+}
+if (buttonPressed() &amp;&amp; info.status) {
+  currentPage = (currentPage + 1) % 2;
+  refresh = true;
+}
+if (refresh) reflashOLED(info, currentPage);</code></pre>
+            </figure>
+          <p>每秒调用无参的 manageWifiInfo() 得到 WiFiInfo。每轮读取一次布尔按下事件，在线时切页。reflashOLED 先收只读快照引用再收页号，返回 void。两件事同一轮发生只发送一帧。原先翻页成功，拆分后需重新构建并检查页码。</p>
+        </section>
         <section id="oled-faq">
           <h3>常见问题</h3>
           <details><summary>只定义了 SDA 和 SCL，库怎么知道是哪两个脚？</summary><p>变量名可以自己取。只有把数值交给构造函数或 Wire，这两个常量才参与配置。若构造时省略引脚，检查板型默认引脚和总线之前的初始化，不能从变量名推出连接。</p></details>
@@ -125,6 +150,7 @@ void loop() {}</code></pre>
         </section>
         <nav class="connections" aria-label="关联知识">
           <h3>关联知识</h3>
+          <a href="#modules">C++ 分文件与链接</a>
           <a href="#i2c">I²C 总线与地址扫描</a>
           <a href="#drawing">U8g2 文字、图形与曲线</a>
           <a href="#pio">PlatformIO 工程配置与烧录</a>
@@ -132,6 +158,8 @@ void loop() {}</code></pre>
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-display-module"><time datetime="2026-12-27">12.27</time> 拆 OLED 时，Display.h 里只写一次的 oled 为什么会重复定义</a>
+          <a href="hardware_learning.html#d20261227-switch"><time datetime="2026-12-27">12.27</time> 把按下事件接到两页 OLED，翻页时复用采样</a>
           <a href="hardware_learning.html#d20261227-oled"><time datetime="2026-12-27">12.27</time> 找到创建 oled 和传入引脚的那一行</a>
           <a href="hardware_learning.html#d20261226-pages"><time datetime="2026-12-26">12.26</time> 让一次确认的按下对应一次 OLED 翻页</a>
           <a href="hardware_learning.html#d20261222-oled"><time datetime="2026-12-22">12.22</time> 点亮屏幕并刷新画面</a>
@@ -139,7 +167,7 @@ void loop() {}</code></pre>
         </nav>
       </article>
 
-      <article id="buttons" class="recipe" data-group="外设使用" data-keys="INPUT_PULLUP · digitalRead() · 边沿">
+      <article id="buttons" class="recipe" data-group="外设使用" data-keys="INPUT_PULLUP · digitalRead() · 边沿 · buttonPressed · initButton · 消抖 · 矩阵按键">
         <header>
           <h2>GPIO 按键与消抖</h2>
           <p>辨认按下和松开，让一次长按只产生一次翻页信号。</p>
@@ -191,7 +219,44 @@ if (pinState == stablePin) {
         <section id="buttons-3">
           <h3>只在确认按下时切页</h3>
           <p>用跨轮保存的 <code>uint8_t currentPage = 0;</code> 记录页号。在上面最后一个分支内更新稳定电平后，若 <code>stablePin == LOW</code>，就执行 <code>currentPage = (currentPage + 1) % 2;</code>，随后重画当前页。松开时只更新状态。</p>
-          <p>翻页沿用已有数据，定时采样在两个页面都继续。检查时按住两秒，预期只切一次，松开再按才切回来。此处记录的是翻页设计，屏幕效果待验证。</p>
+          <p>翻页沿用已有数据，定时采样在两个页面都继续。检查时按住两秒，预期只切一次，松开再按才切回来。已确认能切页。长按和连续切换时的采样间隔尚未逐项核实。</p>
+        </section>
+        <section id="buttons-event">
+          <h3>把消抖封装成一次按下事件</h3>
+          <p>使用 Arduino-ESP32 自带 GPIO。先建立<a href="#modules-files">Button.h</a>，下面的实现放在同一目录，替换前面的独立消抖练习。主程序包含 button/Button.h，在 setup 调用一次 initButton()。</p>
+          <figure>
+              <figcaption>button/Button.cpp · 返回按下事件的整理改写</figcaption>
+              <pre><code>#include "Button.h"
+#include &lt;Arduino.h&gt;
+
+static const uint8_t buttonPin = 21;
+
+void initButton() {
+  pinMode(buttonPin, INPUT_PULLUP);
+}
+
+bool buttonPressed() {
+  static int stable = digitalRead(buttonPin);
+  static bool pending = false;
+  static unsigned long since = 0;
+  const int level = digitalRead(buttonPin);
+  const unsigned long now = millis();
+
+  if (level == stable) {
+    pending = false;
+  } else if (!pending) {
+    pending = true;
+    since = now;
+  } else if (now - since &gt;= 20UL) {
+    stable = level;
+    pending = false;
+    return stable == LOW;
+  }
+  return false;
+}</code></pre>
+            </figure>
+          <p><code>buttonPressed()</code> 每轮只调一次，返回 bool。稳定松开时也要更新内部状态，但返回 false。检查按住不重复、松开再按又触发。按键模块测试通过，实际触点抖动持续时间没有测量。</p>
+          <details><summary>借用 51 板的矩阵键盘一定要两块芯片通信吗？</summary><p>先看原理图。行列线能独立引出且与原控制器隔离时，可以考虑直接扫描。由原控制器扫描再发送键值才需要通信。尚未核对板上连线与电平，未做接线实验。</p></details>
         </section>
         <section id="buttons-faq">
           <h3>常见问题</h3>
@@ -201,12 +266,15 @@ if (pinState == stablePin) {
         </section>
         <nav class="connections" aria-label="关联知识">
           <h3>关联知识</h3>
+          <a href="#modules">C++ 分文件与链接</a>
           <a href="#timing">millis() 非阻塞定时</a>
           <a href="#oled">OLED 接线与初始化</a>
           <a href="#variables">变量作用域与 static</a>
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-button-module"><time datetime="2026-12-27">12.27</time> 先拆按键，让主循环只接收按下事件</a>
+          <a href="hardware_learning.html#d20261227-switch"><time datetime="2026-12-27">12.27</time> 把按下事件接到两页 OLED，翻页时复用采样</a>
           <a href="hardware_learning.html#d20261227-oled"><time datetime="2026-12-27">12.27</time> 找到创建 oled 和传入引脚的那一行</a>
           <a href="hardware_learning.html#d20261226-debounce"><time datetime="2026-12-26">12.26</time> 把流程图拆成每轮 loop() 能做完的判断</a>
           <a href="hardware_learning.html#d20261226-pages"><time datetime="2026-12-26">12.26</time> 让一次确认的按下对应一次 OLED 翻页</a>
@@ -301,7 +369,7 @@ else Serial.println("No device");</code></pre>
         </nav>
       </article>
 
-      <article id="drawing" class="recipe" data-group="图形绘制" data-keys="setCursor() · drawBox() · drawLine() · drawXBM()">
+      <article id="drawing" class="recipe" data-group="图形绘制" data-keys="setCursor() · drawBox() · drawLine() · drawXBM() · drawPageTwo · RSSI">
         <header>
           <h2>U8g2 文字、图形与曲线</h2>
           <p>按像素定位文字，画点、线和矩形，把信号值映射到边框内。</p>
@@ -371,6 +439,20 @@ oled.drawXBM(60, 28, 8, 8, bits);</code></pre>
           </figure>
           <p>若想保留轮廓，先用灰度图比较相邻像素的差异。灰度 20、20、220、220 的相邻差值绝对值为 0、200、0，亮度突变在中间。二维图还需看竖直方向。此处仅讨论了方法。</p>
         </section>
+        <section id="drawing-signal">
+          <h3>第二页的读数与曲线对齐</h3>
+          <p>在 <code>drawPageTwo(const WiFiInfo &amp;info)</code> 中使用<a href="#ring-latest">最新读数函数</a>。已初始化 U8g2 全缓冲对象，外层按清空、绘制、发送的顺序调用。下面只检查起点。</p>
+          <figure>
+              <figcaption>绘图函数内 · 第二页纵轴范围的整理片段</figcaption>
+              <pre><code>int16_t sample = 0;
+if (latestRSSI(info, sample)) {
+  const int v = constrain(int(sample), -60, -5);
+  const int y = map(v, -60, -5, 60, 30);
+  oled.drawPixel(4, y);
+}</code></pre>
+            </figure>
+          <p>先按 −60 至 −5 dBm 限幅，再把这两个端点映射到 y = 60 和 30。<code>map</code> 返回 long，<code>drawPixel(x, y)</code> 返回 void。用两个端点确认强信号在上。限幅只影响绘图，数字仍可显示原读数，未做跨样本平滑。</p>
+        </section>
         <section id="drawing-faq">
           <h3>常见问题</h3>
           <details><summary>为什么 println() 没有把第二行放对？</summary><p>图形屏按像素定位。明确调用两次 setCursor，换字体后重新检查行间距。</p></details>
@@ -386,6 +468,7 @@ oled.drawXBM(60, 28, 8, 8, bits);</code></pre>
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-signal"><time datetime="2026-12-27">12.27</time> 让第二页的信号值和曲线左端取同一个样本</a>
           <a href="hardware_learning.html#d20261225-ring"><time datetime="2026-12-25">12.25</time> 从最新一格往回画 RSSI</a>
           <a href="hardware_learning.html#d20261224-ring-draw"><time datetime="2026-12-24">12.24</time> 从最老的样本开始，向左画到最新点</a>
           <a href="hardware_learning.html#d20261223-image"><time datetime="2026-12-23">12.23</time> 把图片变成屏幕上的点</a>
@@ -394,7 +477,7 @@ oled.drawXBM(60, 28, 8, 8, bits);</code></pre>
         </nav>
       </article>
 
-      <article id="wifi" class="recipe" data-group="网络通信" data-keys="WiFi.h · status() · RSSI()">
+      <article id="wifi" class="recipe" data-group="网络通信" data-keys="WiFi.h · status() · RSSI() · setAutoReconnect · reconnect · sta is connecting · WiFiManager">
         <header>
           <h2>Wi-Fi 连接与状态</h2>
           <p>每次连上时打印一次地址，在线期间持续读取信号强度。</p>
@@ -446,6 +529,32 @@ wasOnline = online;</code></pre>
             <dt><code>WiFi.reconnect()</code></dt><dd>使用已有配置重试，返回布尔值。随后继续读 <code>status()</code> 确认有没有连上。</dd>
           </dl>
         </section>
+        <section id="wifi-retry">
+          <h3>每秒查状态时避免反复发起连接</h3>
+          <p>看到 <code>sta is connecting, return error</code>，先对照时间戳。首次连接尚未完成时也会读到非在线状态。检查 setup、离线分支和自动重连设置，找出所有发起请求的位置。</p>
+          <figure>
+              <figcaption>Arduino-ESP32 自带 WiFi 库 · 独立排查示例，仅在本地替换占位符</figcaption>
+              <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;WiFi.h&gt;
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin("YOUR_SSID", "YOUR_PASSWORD");
+}
+
+void loop() {
+  static unsigned long last = 0;
+  const unsigned long now = millis();
+  if (now - last &gt;= 1000UL) {
+    last = now;
+    Serial.println(WiFi.status() == WL_CONNECTED ? "online" : "waiting");
+  }
+}</code></pre>
+            </figure>
+          <p><code>setAutoReconnect(true)</code> 返回 bool，<code>begin</code> 与 <code>status</code> 返回 wl_status_t。Arduino-ESP32 2.0.17 的 <code>reconnect()</code> 在站点模式下先请求断开再连接，不能当状态查询使用。工程版本待核。每秒采样时可以只更新在线标志，离线时跳过采样。</p>
+          <p>先看启动后有没有从 waiting 转到 online，再看网络恢复后能否重新上线。单条启动提示不能证明一直连不上。拆分后的 Wi-Fi 模块测试通过，早先错误的唯一原因未确认。</p>
+        </section>
         <section id="wifi-faq">
           <h3>常见问题</h3>
           <details><summary>明明没写重连，为什么热点恢复后又连上了？</summary><p>框架可能自动重试。先检查自动重连设置，再把自己的重试日志和 <code>reconnect()</code> 放在同一分支，才能分清是哪一方发起的。</p></details>
@@ -454,12 +563,15 @@ wasOnline = online;</code></pre>
         </section>
         <nav class="connections" aria-label="关联知识">
           <h3>关联知识</h3>
+          <a href="#modules">C++ 分文件与链接</a>
           <a href="#timing">millis() 非阻塞定时</a>
           <a href="#serial">串口调试与格式化输出</a>
           <a href="#drawing">U8g2 文字、图形与曲线</a>
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-wifi-module"><time datetime="2026-12-27">12.27</time> 拆 Wi-Fi 模块，让显示代码也能看懂 WiFiInfo</a>
+          <a href="hardware_learning.html#d20261227-reconnect"><time datetime="2026-12-27">12.27</time> 从每秒报错追到离线分支里的重连请求</a>
           <a href="hardware_learning.html#d20261222-wifi"><time datetime="2026-12-22">12.22</time> 连接并观察 Wi-Fi</a>
           <a href="hardware_learning.html#d20261222-display"><time datetime="2026-12-22">12.22</time> 把网络数据排到屏幕上</a>
           <a href="hardware_learning.html#d20261222-millis"><time datetime="2026-12-22">12.22</time> 定时刷新与断线重连</a>
@@ -566,7 +678,7 @@ if (online) {
         </nav>
       </article>
 
-      <article id="ring" class="recipe" data-group="程序设计" data-keys="环形数组 · 取余 · count">
+      <article id="ring" class="recipe" data-group="程序设计" data-keys="环形数组 · 取余 · count · latestRSSI · WiFiRSSI">
         <header>
           <h2>环形缓冲区与曲线方向</h2>
           <p>保留最近 60 个采样值，每次只写一格，最新的点始终画在左边。</p>
@@ -614,6 +726,20 @@ for (int i = 0; i &lt; count; ++i) {
           <h3>用样本序号检查边界</h3>
           <p>零个点跳过绘图，一个点只画点，两个点才连线。把样本换成连续序号，第 61 次写入后从左到右应为 61 到 2，一共 59 条线段。移位版已有滚动画面，环形版的修正按手推和模拟记录，画面待复核。</p>
         </section>
+        <section id="ring-latest">
+          <h3>从 WiFiInfo 取最新读数</h3>
+          <p>使用<a href="#structs-1">嵌套结构体</a>时，index 相当于 next。左端是最新点，只有移位版才固定读第 0 格。数字、进度条和曲线第一点共用一次读取结果。</p>
+          <figure>
+              <figcaption>类型定义后 · 只读辅助函数，按 60 个样本整理</figcaption>
+              <pre><code>bool latestRSSI(const WiFiInfo &amp;info, int16_t &amp;value) {
+  const WiFiRSSI &amp;r = info.rssi;
+  if (!info.status || r.count == 0) return false;
+  value = r.rssi[(r.index + 59) % 60];
+  return true;
+}</code></pre>
+            </figure>
+          <p>调用 <code>int16_t v = 0;</code> 后以 <code>if (latestRSSI(info, v))</code> 判断。第一个参数为快照的常量引用，第二个是接收结果的有符号整数引用。返回 false 时显示占位符。写满一圈时读下标 59，再写一次读 0。</p>
+        </section>
         <section id="ring-faq">
           <h3>常见问题</h3>
           <details><summary>只写 next % 60 为什么不动？</summary><p>0 到 59 对 60 取余仍是原值，先加一才能向前走。读取时也要把计算结果存回临时下标。</p></details>
@@ -629,6 +755,7 @@ for (int i = 0; i &lt; count; ++i) {
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-signal"><time datetime="2026-12-27">12.27</time> 让第二页的信号值和曲线左端取同一个样本</a>
           <a href="hardware_learning.html#d20261227-structs"><time datetime="2026-12-27">12.27</time> 用 WiFiInfo 一起保存地址和曲线</a>
           <a href="hardware_learning.html#d20261225-ring"><time datetime="2026-12-25">12.25</time> 从最新一格往回画 RSSI</a>
           <a href="hardware_learning.html#d20261224-ring-write"><time datetime="2026-12-24">12.24</time> 每秒只写一个位置</a>
@@ -681,7 +808,7 @@ delay(1000);</code></pre>
         </nav>
       </article>
 
-      <article id="structs" class="recipe" data-group="程序设计" data-keys="struct · WiFiRSSI · does not name a type">
+      <article id="structs" class="recipe" data-group="程序设计" data-keys="struct · WiFiRSSI · does not name a type · WiFiManager.h · 前置声明">
         <header>
           <h2>结构体与类型声明</h2>
           <p>看懂 WiFiInfo 里嵌套的采样数组，区分类型、对象和成员。</p>
@@ -726,6 +853,11 @@ void drawPageTwo(const WiFiInfo &amp;info);</code></pre>
           </figure>
           <p>调用时写 <code>drawPageOne(info);</code>。参数里的 &amp; 表示引用，const 限制函数通过该引用修改数据。这里仅给出声明，需要保留对应的函数体。</p>
         </section>
+        <section id="structs-header">
+          <h3>两个模块共用同一种数据</h3>
+          <p>把上方两个结构体定义移入带 <code>#pragma once</code> 的 WiFiManager.h，先包含 Arduino.h 和 WiFi.h。末尾的 <code>WiFiInfo info{};</code> 是对象定义，应留在需要保存状态的源文件中。显示模块包含同一头文件即可读成员。</p>
+          <p>只有引用参数声明时可先写 <code>struct WiFiInfo;</code>。需要创建对象或读成员时再看完整定义。以后若多个模块需要独立使用同一类型，可以单放 DataTypes.h，纯类型无需另建实现文件。</p>
+        </section>
         <section id="structs-faq">
           <h3>常见问题</h3>
           <details><summary>WiFiRSSI does not name a type，该先查什么？</summary><p>先保存并构建，从第一条编译错误开始看。检查拼写、定义末尾分号、作用域、条件编译和同名标识符。截图里类型已写在成员前面，仅凭编辑器画线无法判定根因。若构建通过而红线仍在，再检查编辑器索引。</p></details>
@@ -733,13 +865,101 @@ void drawPageTwo(const WiFiInfo &amp;info);</code></pre>
         </section>
         <nav class="connections" aria-label="关联知识">
           <h3>关联知识</h3>
+          <a href="#modules">C++ 分文件与链接</a>
           <a href="#variables">变量作用域与 static</a>
           <a href="#ring">环形缓冲区与曲线方向</a>
           <a href="#oled">OLED 接线与初始化</a>
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-wifi-module"><time datetime="2026-12-27">12.27</time> 拆 Wi-Fi 模块，让显示代码也能看懂 WiFiInfo</a>
           <a href="hardware_learning.html#d20261227-structs"><time datetime="2026-12-27">12.27</time> 用 WiFiInfo 一起保存地址和曲线</a>
+        </nav>
+      </article>
+
+      <article id="modules" class="recipe" data-group="程序设计" data-keys="C++ · 模块化 · .h · .cpp · #include · extern · #pragma once · 编译 · 链接 · multiple definition · undefined reference · Display.h · WiFiManager · Button">
+        <header>
+          <h2>C++ 分文件与链接</h2>
+          <p>从调用处判断头文件该公开什么，再按编译和链接两个阶段定位缺少声明、缺少定义或重复定义。</p>
+        </header>
+        <section id="modules-files">
+          <h3>按功能放置头文件和实现</h3>
+          <p>在 PlatformIO 的 src 下给 button、wifi、display 各建一个目录。主程序包含所用模块的头文件，源文件单独参与构建。不要用包含 .cpp 的方式拼接实现。示例以 Arduino-ESP32 为环境，文件名大小写保持一致。</p>
+          <dl>
+              <dt><code>#include "button/Button.h"</code></dt><dd>从 src/main.cpp 引入按键接口。button/Button.cpp 在同一目录找自己的头文件时写 #include "Button.h"。同名便于定位，没有强制配对要求。</dd>
+              <dt><code>void initButton() / bool buttonPressed()</code></dt><dd>两个函数均无参数。前者放在 setup 配置上拉，无返回值。后者在 loop 每轮调用，确认按下才返回 true。头文件只需要内置类型，实现里另含 Arduino.h。</dd>
+              <dt><code>WiFiInfo manageWifiInfo()</code></dt><dd>无参数，返回网络快照。WiFiManager.h 先包含 Arduino.h、WiFi.h，再按 WiFiRSSI、WiFiInfo 的顺序定义类型，最后声明函数。能创建对象或读成员的文件必须看到完整类型。</dd>
+            </dl>
+          <figure>
+              <figcaption>button/Button.h · 最小接口，配合已有按键实现</figcaption>
+              <pre><code>#pragma once
+
+void initButton();
+bool buttonPressed();</code></pre>
+            </figure>
+          <p>在 Button.cpp 里首先包含自己的头文件，可及早发现声明缺失的类型。让调用端只包含头文件，构建时检查实现文件也参与了编译。</p>
+        </section>
+        <section id="modules-display">
+          <h3>屏幕对象留在实现里，数据由调用者传入</h3>
+          <p>下面的头文件放在 src/display，依赖同级 wifi 目录里的 WiFiManager.h。这样调用端不必直接接触 U8g2。实现文件包含 Display.h、Wire.h、U8g2lib.h，并在文件顶部保留一份<a href="#oled-2">屏幕对象定义</a>。移走主程序和头文件中的旧定义。</p>
+          <figure>
+              <figcaption>display/Display.h · 已有 WiFiManager.h 时使用的接口片段</figcaption>
+              <pre><code>#pragma once
+#include "../wifi/WiFiManager.h"
+
+void initOLED();
+void reflashOLED(const WiFiInfo &amp;info, uint8_t page);</code></pre>
+            </figure>
+          <dl>
+              <dt><code>initOLED()</code></dt><dd>无参数，无返回值。setup 调用一次，内部执行 begin 和需要的字体设置。</dd>
+              <dt><code>reflashOLED(info, currentPage)</code></dt><dd>先传 WiFiInfo 常量引用，再传 uint8_t 页号，返回 void。调用端负责改变页号。实现、声明与所有调用都要同步改为两个参数。</dd>
+            </dl>
+          <p>如果显示端只接收引用，头文件也可以只写 <code>struct WiFiInfo;</code> 并引入整数类型。读取成员的 Display.cpp 仍要包含完整类型。先用单页文字检查，再检查按键切换。</p>
+        </section>
+        <section id="modules-extern">
+          <h3>确实需要共享变量时再用 extern</h3>
+          <p>下面是另一种独立写法，适合两个文件都直接访问同一个变量。只读页号的显示函数优先用上面的参数。这里使用标准整数头文件，无需外部库。</p>
+          <figure>
+              <figcaption>Page.h · 放声明，供多个源文件包含</figcaption>
+              <pre><code>#pragma once
+#include &lt;stdint.h&gt;
+
+extern uint8_t currentPage;</code></pre>
+            </figure>
+          <figure>
+              <figcaption>Page.cpp · 在文件作用域初始化一次</figcaption>
+              <pre><code>#include "Page.h"
+
+uint8_t currentPage = 0;</code></pre>
+            </figure>
+          <dl>
+              <dt><code>extern uint8_t currentPage;</code></dt><dd>没有初始化器时只声明。使用处包含 Page.h，实际读取时需要程序中存在匹配的定义。</dd>
+              <dt><code>uint8_t currentPage = 0;</code></dt><dd>提供存储并初始化。不要复制进多个源文件共用的头文件。</dd>
+              <dt><code>#pragma once</code></dt><dd>限制同一次预处理中的重复包含。每个 .cpp 都会独立预处理。</dd>
+            </dl>
+          <p>在另一个源文件包含 Page.h，读取页号并观察初值是否为 0。链接成功后再测试一处改值、另一处读取。不要用头文件中的 static 变量消除冲突，那会让各文件各自持有一份状态。</p>
+        </section>
+        <section id="modules-faq">
+          <h3>常见问题</h3>
+          <details><summary>报错发生在编译还是链接？</summary><p>源文件连同展开的头文件组成编译单元。编译阶段先查名字、类型和语法。生成 .o 后，链接器再把需要的外部符号与各目标文件提供的定义对应起来。</p></details>
+          <details><summary>multiple definition 明明只写了一行，为什么报两次？</summary><p>从报错里找两个 .o，检查它们共同包含的头文件。若头文件定义了普通外部对象 oled，把定义移到 Display.cpp。多次调用 begin 和多次定义对象是两件事。</p></details>
+          <details><summary>undefined reference 从哪里查？</summary><p>先核对声明与实现的拼写、参数顺序、引用和 const，再查对应源文件是否参与链接。只有函数声明还不能提供函数体。</p></details>
+          <details><summary>多个源文件都包含 Arduino.h，为什么能通过？</summary><p>函数声明可在不同编译单元中出现。满足相应规则的相同类型定义和 inline 函数定义也可放在头文件中。普通外部变量的定义不能照搬这种做法。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#structs">结构体与类型声明</a>
+          <a href="#variables">变量作用域与 static</a>
+          <a href="#buttons">GPIO 按键与消抖</a>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+          <a href="#oled">OLED 接线与初始化</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-link"><time datetime="2026-12-27">12.27</time> 从两个目标文件看 extern、编译和链接</a>
+          <a href="hardware_learning.html#d20261227-display-module"><time datetime="2026-12-27">12.27</time> 拆 OLED 时，Display.h 里只写一次的 oled 为什么会重复定义</a>
+          <a href="hardware_learning.html#d20261227-wifi-module"><time datetime="2026-12-27">12.27</time> 拆 Wi-Fi 模块，让显示代码也能看懂 WiFiInfo</a>
+          <a href="hardware_learning.html#d20261227-button-module"><time datetime="2026-12-27">12.27</time> 先拆按键，让主循环只接收按下事件</a>
         </nav>
       </article>
 
