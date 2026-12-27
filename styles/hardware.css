@@ -234,3 +234,17 @@ body.compact:not(.searching) section:not(.reading) .primary {padding-block:0}
   #recipes,.jump {font-size:13px}
   .primary #reader:has(.recipe) {margin-left:0}
 }
+
+/* Switch views without changing the dated tree and its existing links. */
+.book-nav,.book-nav nav,.topic-links {display:flex; align-items:center; flex-wrap:wrap}
+.book-nav {justify-content:space-between; gap:8px; font-size:14px}
+.book-nav nav {background:#edf1e9; border-radius:10px; padding:3px}
+.book-nav nav a {padding:6px 13px; border-radius:8px}
+.book-nav [aria-current] {color:white; background:var(--green); font-weight:600}
+.topic-links {gap:6px; margin-top:16px; font-size:14px}
+.topic-links::before {content:"相关专题"; font-weight:600; color:var(--branch); margin-right:3px}
+.topic-links a {background:#eef3ea; border-radius:5px; padding:4px 8px}
+@media (max-width:380px) {
+  .book-nav nav a {padding:6px 8px}
+  .book-nav,.book-nav .back {font-size:13px}
+}

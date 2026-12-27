@@ -4,7 +4,6 @@
   const days = byId('days');
   const reader = byId('reader');
   const dock = byId('dock');
-  if (!days || !reader || !dock) return;
 
   const date = byId('date');
   const query = byId('query');
@@ -29,7 +28,7 @@
   // Copy the original text rather than the line wrapping shown on a narrow screen.
   function setupRecipe(panel) {
     const heading = panel.querySelector('h4');
-    heading.tabIndex = -1;
+    if (heading) heading.tabIndex = -1;
     for (const figure of panel.querySelectorAll('figure')) {
       const label = figure.querySelector('figcaption');
       const code = figure.querySelector('pre > code');
@@ -58,6 +57,10 @@
     }
   }
 
+  // Both views use the same copy controls. Only the timeline builds a tree.
+  document.querySelectorAll('.recipe').forEach(setupRecipe);
+  if (!days || !reader || !dock) return;
+
   // The HTML notes remain readable without JS. Derive the tree and reader from the same notes.
   function capture(source, titleEl, row, parent) {
     const node = {
@@ -83,9 +86,6 @@
       const row = {day, el: section, index: i, number: String(i + 1).padStart(2, '0')};
       row.main = capture(section, section.querySelector('h3'), row, null);
       row.main.recipe = section.querySelector(':scope > .recipe');
-      if (row.main.recipe && row.main.recipe.querySelector('h4')) {
-        setupRecipe(row.main.recipe);
-      }
       row.questions = [...section.querySelectorAll(':scope > details')].map(detail =>
         capture(detail, detail.querySelector('summary'), row, row.main));
       day.rows.push(row);
@@ -191,6 +191,10 @@
     reader.setAttribute('aria-label', node.title);
     reader.classList.toggle('answer', Boolean(parent));
     reader.replaceChildren(meta, title, ...node.body);
+    if (parent) {
+      const topics = parent.body.find(el => el.classList.contains('topic-links'));
+      if (topics) reader.append(topics.cloneNode(true));
+    }
     const nav = create('nav', 'related');
     if (parent) nav.append(link(parent, 'up', '← 回到主干 · ' + parent.title));
     else {

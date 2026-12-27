@@ -1,0 +1,1055 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>硬件专题知识库</title>
+  <meta name="description" content="按对象查找 ESP32-S3 的配置、接线、函数用法和调试记录。">
+  <link rel="stylesheet" href="../styles/hardware.css?v=book1">
+  <script src="../scripts/hardware.js?v=book1" defer></script>
+  <link rel="stylesheet" href="../styles/hardware-topics.css?v=book1">
+  <script src="../scripts/hardware-topics.js?v=book1" defer></script>
+</head>
+<body class="handbook">
+  <header id="top">
+    <div class="book-nav">
+      <a class="back" href="../index.html">← 返回主页</a>
+      <nav aria-label="笔记视图">
+        <a href="hardware_learning.html">学习时间线</a>
+        <a href="hardware_topics.html" aria-current="page">专题知识库</a>
+      </nav>
+    </div>
+    <div class="mast">
+      <h1><a href="#catalog"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 10Q12 5 3 7v25q9-2 17 3 8-5 17-3V7q-9-2-17 3v25"/>
+        <path fill="#edb478" d="M26 7V20l3-3 3 2V6z"/>
+      </svg>硬件专题知识库</a></h1>
+      <div class="find" hidden>
+        <input id="lookup" type="search" autocomplete="off" placeholder="搜索专题、函数或问题" aria-label="搜索专题、函数或问题">
+        <button type="button" id="clear" hidden>清空</button>
+      </div>
+    </div>
+  </header>
+  <div id="layout">
+    <nav id="catalog" aria-label="专题目录">
+      <div class="caption"><a href="#catalog">全部专题</a><span id="matches" role="status"></span></div>
+      <div id="groups"></div>
+      <p id="none" hidden>没有找到对应的专题。试试库名，或清空搜索。</p>
+    </nav>
+    <main id="topics">
+      <!-- 每个专题一篇 article，id 使用稳定的英文短名。data-group 为分类，data-keys 为速查词。
+           header 含 h2 与简介。各 section 有唯一 id 和 h3，dl 解释函数，figure 放复制片段。
+           问答用 details。nav.connections 链接其他专题，nav.history 反向链接时间线主干。
+           目录、页内导航、搜索和复制按钮自动生成。后续直接完善相关段落，保留旧链接。 -->
+      <article id="oled" class="recipe" data-group="外设使用" data-keys="SSD1306 · U8g2 · begin() · sendBuffer()">
+        <header>
+          <h2>OLED 接线与初始化</h2>
+          <p>从四根线到第一帧，弄清 oled 对象在哪里创建、引脚怎样传给库。</p>
+        </header>
+        <section id="oled-1">
+          <h3>接线与工程依赖</h3>
+          <p>这里按 ESP32-S3、128 × 64 单色屏和 SSD1306 驱动配置整理。先按模块丝印确认引脚顺序，断电接线。屏幕能响应某个地址，只能说明总线上有设备应答。控制器型号还要核对模块资料。</p>
+          <dl>
+            <dt><code>VCC / GND</code></dt><dd>支持 3.3 V 供电的模块接 3V3 和 GND，确认信号线的上拉电压适合 ESP32-S3。</dd>
+            <dt><code>SDA → GPIO8</code></dt><dd>双向数据线。这里用 GPIO 编号，换板时核对引脚表。</dd>
+            <dt><code>SCL → GPIO9</code></dt><dd>时钟线。两根信号线要与下面的引脚常量一致。</dd>
+          </dl>
+          <p>在 VS Code 打开工程根目录的 <code>platformio.ini</code>。把以下依赖放在当前环境下，已有 <code>lib_deps</code> 时只追加库名。Wire 随 Arduino-ESP32 提供。</p>
+          <figure>
+            <figcaption>platformio.ini · 当前环境</figcaption>
+            <pre><code>lib_deps =
+    olikraus/U8g2</code></pre>
+          </figure>
+        </section>
+        <section id="oled-2">
+          <h3>创建对象，传入引脚</h3>
+          <p>在 <code>src/main.cpp</code> 中，先引入头文件，再定义引脚常量和对象。整条语句中，长名字是类名，<code>oled</code> 是自己起的对象名，括号里是创建对象时交给构造函数的参数。</p>
+          <figure>
+            <figcaption>文件顶部 · 放在使用 oled 的所有函数之前</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;Wire.h&gt;
+#include &lt;U8g2lib.h&gt;
+
+const uint8_t OLED_SDA = 8;
+const uint8_t OLED_SCL = 9;
+
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(
+  U8G2_R0, U8X8_PIN_NONE, OLED_SCL, OLED_SDA
+);</code></pre>
+          </figure>
+          <dl>
+            <dt><code>SSD1306_128X64_NONAME</code></dt><dd>选择对应控制器、分辨率和模块配置。</dd>
+            <dt><code>F_HW_I2C</code></dt><dd>F 使用整帧缓冲，128 × 64 ÷ 8 = 1024 字节。HW_I2C 通过硬件 I²C 传输。</dd>
+            <dt><code>U8G2_R0, U8X8_PIN_NONE</code></dt><dd>保持默认方向。这里没有单独连接复位引脚。</dd>
+            <dt><code>OLED_SCL, OLED_SDA</code></dt><dd>构造函数先收时钟 9，再收数据 8。手写 <code>Wire.begin(8, 9, 100000)</code> 时恰好先数据、后时钟。</dd>
+          </dl>
+        </section>
+        <section id="oled-3">
+          <h3>初始化与第一帧</h3>
+          <p>接上面的对象定义。只测试一帧时，可将这段接在它后面构建并上传。并入已有工程时，只合并所需语句，保留一对 <code>setup()</code> 和 <code>loop()</code>。</p>
+          <figure>
+            <figcaption>最小显示检查 · 接在上方定义之后</figcaption>
+            <pre><code>void setup() {
+  oled.setBusClock(100000);
+  oled.begin();
+  oled.setFont(u8g2_font_6x12_tf);
+  oled.clearBuffer();
+  oled.setCursor(0, 16);
+  oled.print("OLED OK");
+  oled.drawFrame(0, 36, 128, 28);
+  oled.sendBuffer();
+}
+
+void loop() {}</code></pre>
+          </figure>
+          <p>预期看到 OLED OK 和下半屏边框。原先的矩形已经点亮。若完全黑屏，先单独运行 I²C 扫描，核对这块屏的七位地址 <code>0x3C</code>，再核对构造器和供电。</p>
+        </section>
+        <section id="oled-4">
+          <h3>每个函数什么时候调</h3>
+          <dl>
+            <dt><code>oled.setBusClock(100000)</code></dt><dd>使用 100 kHz 总线时钟，参数单位是 Hz。这里放在初始化前。</dd>
+            <dt><code>oled.setI2CAddress(0x3C &lt;&lt; 1)</code></dt><dd>仅当需要指定地址时，在 begin 前把七位地址左移一位传给 U8g2。Wire 探测仍传 0x3C。</dd>
+            <dt><code>oled.begin()</code></dt><dd>在 setup 中调用一次，完成显示初始化。总线应答和实际显示分别检查。</dd>
+            <dt><code>oled.setFont(font)</code></dt><dd>传入字体数据，例如 <code>u8g2_font_6x12_tf</code>。写字前设置，换字体时再次调用。</dd>
+            <dt><code>oled.clearBuffer()</code></dt><dd>每帧开始时清空 RAM 里的像素。屏幕仍显示上一帧。</dd>
+            <dt><code>oled.setCursor(x, y) / oled.print(v)</code></dt><dd>先按像素设置文字基线的起点，再把内容写入缓冲区。</dd>
+            <dt><code>oled.sendBuffer()</code></dt><dd>文字和图形全部画完后发送整帧。翻页或定时重画时，重复清空、绘制、发送三步。</dd>
+          </dl>
+        </section>
+        <section id="oled-faq">
+          <h3>常见问题</h3>
+          <details><summary>只定义了 SDA 和 SCL，库怎么知道是哪两个脚？</summary><p>变量名可以自己取。只有把数值交给构造函数或 Wire，这两个常量才参与配置。若构造时省略引脚，检查板型默认引脚和总线之前的初始化，不能从变量名推出连接。</p></details>
+          <details><summary>没有单独写 Wire.begin() 也能显示吗？</summary><p>上面这款硬件 I²C 构造器把引脚留给驱动。在 ESP32 上调用 <code>oled.begin()</code> 时，U8g2 的总线回调可以调用 Wire 初始化。单独扫描时由扫描程序先初始化 Wire。两处用同一对引脚。</p></details>
+          <details><summary>编译器找不到 oled，先看哪里？</summary><p>包含头文件只让编译器认识类型。检查文件里有没有完整的 <code>类型 oled(参数);</code>，它是否出现在第一次使用前，是否只在某个函数内部可见。已有同名对象就复用。</p></details>
+          <details><summary>为什么第二帧只剩曲线，文字消失了？</summary><p>清空后所有要保留的像素都得重画。串口里只打印一次的判断若也包住画文字的代码，下一帧就没有文字。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#i2c">I²C 总线与地址扫描</a>
+          <a href="#drawing">U8g2 文字、图形与曲线</a>
+          <a href="#pio">PlatformIO 工程配置与烧录</a>
+          <a href="#buttons">GPIO 按键与消抖</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-oled"><time datetime="2026-12-27">12.27</time> 找到创建 oled 和传入引脚的那一行</a>
+          <a href="hardware_learning.html#d20261226-pages"><time datetime="2026-12-26">12.26</time> 让一次确认的按下对应一次 OLED 翻页</a>
+          <a href="hardware_learning.html#d20261222-oled"><time datetime="2026-12-22">12.22</time> 点亮屏幕并刷新画面</a>
+          <a href="hardware_learning.html#d20261222-display"><time datetime="2026-12-22">12.22</time> 把网络数据排到屏幕上</a>
+        </nav>
+      </article>
+
+      <article id="buttons" class="recipe" data-group="外设使用" data-keys="INPUT_PULLUP · digitalRead() · 边沿">
+        <header>
+          <h2>GPIO 按键与消抖</h2>
+          <p>辨认按下和松开，让一次长按只产生一次翻页信号。</p>
+        </header>
+        <section id="buttons-1">
+          <h3>先核对接线和电平</h3>
+          <p>用杜邦线模拟开关。确认 GPIO21 已配为上拉输入后，再把它与 GND 接通或断开。这里的 21 是 GPIO 编号。不要让输出高电平的引脚直接接地。</p>
+          <figure>
+            <figcaption>文件顶部与 setup() · 按键独立检查</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+const uint8_t buttonPin = 21;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(buttonPin, INPUT_PULLUP);
+}</code></pre>
+          </figure>
+          <dl>
+            <dt><code>pinMode(buttonPin, INPUT_PULLUP)</code></dt><dd>第一个参数是引脚号，第二个是模式，无返回值。内部上拉让断开的输入保持高电平。</dd>
+            <dt><code>digitalRead(buttonPin)</code></dt><dd>读取瞬时电平，返回 <code>int</code>。线断开时为 <code>HIGH</code>，接地时为 <code>LOW</code>，所以按下对应 0。</dd>
+          </dl>
+          <p>先在循环里用 <code>Serial.println(digitalRead(buttonPin));</code> 对照断开、接地、断开，预期依次读到 1、0、1。</p>
+        </section>
+        <section id="buttons-2">
+          <h3>先识别变化，再确认稳定</h3>
+          <p>上一轮为 HIGH、本轮为 LOW 才是一次按下。连续读到三个 LOW，如果只判断电平就会执行三次。基本的按下和松开检测已经跑通，以下消抖片段按流程图整理。</p>
+          <p>每轮都要知道上次确认的电平、是否正在等待，以及等待的起点。原始读数回到稳定值就取消等待，再次偏离时重新计时。</p>
+          <figure>
+            <figcaption>loop() 内 · 每轮检查，放在每秒刷新条件之外</figcaption>
+            <pre><code>static int stablePin = digitalRead(buttonPin);
+static bool pinTransferFlag = false;
+static unsigned long lastTimePin = 0;
+int pinState = digitalRead(buttonPin);
+unsigned long now = millis();
+
+if (pinState == stablePin) {
+  pinTransferFlag = false;
+} else if (!pinTransferFlag) {
+  lastTimePin = now;
+  pinTransferFlag = true;
+} else if (now - lastTimePin &gt;= 20UL) {
+  stablePin = pinState;
+  pinTransferFlag = false;
+  Serial.println(stablePin == LOW ? "pressed" : "released");
+}</code></pre>
+          </figure>
+          <p>第一次读到的电平作为起点。模拟中，100 毫秒接地，117 毫秒断开，119 毫秒重新接地，最早到 139 毫秒才确认按下。20 毫秒是练习选取的间隔，实际触点抖动时长待测。</p>
+        </section>
+        <section id="buttons-3">
+          <h3>只在确认按下时切页</h3>
+          <p>用跨轮保存的 <code>uint8_t currentPage = 0;</code> 记录页号。在上面最后一个分支内更新稳定电平后，若 <code>stablePin == LOW</code>，就执行 <code>currentPage = (currentPage + 1) % 2;</code>，随后重画当前页。松开时只更新状态。</p>
+          <p>翻页沿用已有数据，定时采样在两个页面都继续。检查时按住两秒，预期只切一次，松开再按才切回来。此处记录的是翻页设计，屏幕效果待验证。</p>
+        </section>
+        <section id="buttons-faq">
+          <h3>常见问题</h3>
+          <details><summary>怎么判断需要几个标志位？</summary><p>在一轮结束处停下。下轮只凭电平和当前时间，无法分辨是第一次发生变化，还是已等了几毫秒。用标志位区分这两种情况。到没到 20 毫秒可由时间差算出，无需另存。</p></details>
+          <details><summary>为什么不能每轮都记录起点？</summary><p>只要电平与稳定值不同时就重写起点，差值会反复归零。用 <code>else if</code> 把开始计时和检查时间分开，每一轮只进一个分支。</p></details>
+          <details><summary>没有实体按键怎么接线？</summary><p>面包板孔插公头，裸露的排针套母头。两端接面包板孔就用公公线。当前练习已用内部上拉，松开后检查能否回到 HIGH。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#timing">millis() 非阻塞定时</a>
+          <a href="#oled">OLED 接线与初始化</a>
+          <a href="#variables">变量作用域与 static</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-oled"><time datetime="2026-12-27">12.27</time> 找到创建 oled 和传入引脚的那一行</a>
+          <a href="hardware_learning.html#d20261226-debounce"><time datetime="2026-12-26">12.26</time> 把流程图拆成每轮 loop() 能做完的判断</a>
+          <a href="hardware_learning.html#d20261226-pages"><time datetime="2026-12-26">12.26</time> 让一次确认的按下对应一次 OLED 翻页</a>
+          <a href="hardware_learning.html#d20261225-gpio"><time datetime="2026-12-25">12.25</time> 用杜邦线模拟按键，先读 GPIO21 的电平</a>
+          <a href="hardware_learning.html#d20261225-edge"><time datetime="2026-12-25">12.25</time> 从一直按住，到只在按下和松开时各报一次</a>
+          <a href="hardware_learning.html#d20261225-debounce"><time datetime="2026-12-25">12.25</time> 推演非阻塞消抖，先确定 20 毫秒从哪一刻算</a>
+        </nav>
+      </article>
+
+      <article id="i2c" class="recipe" data-group="通信协议" data-keys="Wire.h · beginTransmission() · ACK · 0x3C">
+        <header>
+          <h2>I²C 总线与地址扫描</h2>
+          <p>用 Wire 检查接线，区分初始化结果、传输状态码和设备地址。</p>
+        </header>
+        <section id="i2c-1">
+          <h3>从接线到应答</h3>
+          <p>这次 SDA 接 GPIO8，SCL 接 GPIO9，主机和模块共地。SDA 传数据，SCL 提供时钟，两条线都依赖合适的上拉。先核对模块是否自带上拉和引脚是否可用。</p>
+          <p>主机发出起始条件、七位地址和读写位，随后释放 SDA。第九个时钟期间，接收方把 SDA 拉低表示 ACK。只探测地址时，不需要再发屏幕数据。</p>
+        </section>
+        <section id="i2c-2">
+          <h3>探测单个地址</h3>
+          <p>Arduino-ESP32 已带 Wire。下面是独立的串口检查，监视器设为 115200。先验证它，再接入显示库。</p>
+          <figure>
+            <figcaption>src/main.cpp · 单地址检查，独立示例</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;Wire.h&gt;
+
+void setup() {
+  Serial.begin(115200);
+  if (!Wire.begin(8, 9, 100000)) {
+    Serial.println("I2C init failed");
+    return;
+  }
+  Wire.beginTransmission(0x3C);
+  uint8_t status = Wire.endTransmission();
+  Serial.println(status);
+}
+
+void loop() {}</code></pre>
+          </figure>
+          <dl>
+            <dt><code>Wire.begin(sda, scl, frequency)</code></dt><dd>参数依次是数据脚、时钟脚、频率（Hz）。成功返回 true，只表示总线初始化成功。</dd>
+            <dt><code>Wire.beginTransmission(addr)</code></dt><dd>指定本次写传输的七位目标地址，无返回值。</dd>
+            <dt><code>Wire.endTransmission()</code></dt><dd>发起并完成传输，返回状态码。0 表示成功，2 表示地址没有得到应答，其他非零值需进一步查错。</dd>
+          </dl>
+        </section>
+        <section id="i2c-3">
+          <h3>扫描未知地址</h3>
+          <p>使用和上面相同的头文件。函数放在调用之前，需要时传入起止地址。默认范围包含 <code>0x08</code> 和 <code>0x77</code>，避开两端的保留地址。</p>
+          <figure>
+            <figcaption>setup() 之前 · 遇到首个应答就返回</figcaption>
+            <pre><code>uint8_t findI2CAddress(uint8_t start = 0x08,
+                       uint8_t end = 0x77) {
+  if (start &lt; 0x08 || end &gt; 0x77 || start &gt; end) {
+    Serial.println("Invalid I2C range");
+    return 0;
+  }
+  for (uint8_t addr = start; addr &lt;= end; ++addr) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) return addr;
+  }
+  return 0;
+}</code></pre>
+          </figure>
+          <figure>
+            <figcaption>setup() 中 · 替换单地址示例里从 beginTransmission 到打印状态码的部分</figcaption>
+            <pre><code>uint8_t addr = findI2CAddress();
+if (addr) Serial.printf("0x%02X\n", unsigned(addr));
+else Serial.println("No device");</code></pre>
+          </figure>
+          <p>串口和 Wire 初始化成功后再调用。也可写 <code>findI2CAddress(0x3C, 0x3D)</code>。只接这块屏时，之前找到的地址是十进制 60，即十六进制 0x3C。挂多个设备时，第一个应答可能来自别的模块。</p>
+        </section>
+        <section id="i2c-faq">
+          <h3>常见问题</h3>
+          <details><summary>为什么有时看到 2，有时看到 60？</summary><p>先看打印的变量。2 是一次探测未获地址应答的状态码，60 是扫描函数找到的设备地址。扫描函数返回 0 表示未找到或范围错误，而传输函数返回 0 表示成功。</p></details>
+          <details><summary>地址只有七位，为什么用 uint8_t？</summary><p>七位地址放得进八位无符号整数。类型能容纳的范围大于这里允许的地址范围。比 255 更大的外部输入要在转成八位数之前检查。</p></details>
+          <details><summary>写了默认值，空参数调用还报错？</summary><p>确保调用点之前已经能看到带默认值的声明。声明和定义分开时，默认值只写一次。</p></details>
+          <details><summary>总线只能用 8、9 和 100 kHz 吗？</summary><p>这是这次练习的接线和起始频率。换脚时先查板卡占用和输入输出能力。提高时钟前，核对从机规格、线长和上拉条件。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#oled">OLED 接线与初始化</a>
+          <a href="#pio">PlatformIO 工程配置与烧录</a>
+          <a href="#serial">串口调试与格式化输出</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-oled"><time datetime="2026-12-27">12.27</time> 找到创建 oled 和传入引脚的那一行</a>
+          <a href="hardware_learning.html#d20261222-i2c"><time datetime="2026-12-22">12.22</time> 用 I²C 探测屏幕</a>
+          <a href="hardware_learning.html#d20261222-scanner"><time datetime="2026-12-22">12.22</time> 把寻址写成函数</a>
+          <a href="hardware_learning.html#d20261222-oled"><time datetime="2026-12-22">12.22</time> 点亮屏幕并刷新画面</a>
+        </nav>
+      </article>
+
+      <article id="drawing" class="recipe" data-group="图形绘制" data-keys="setCursor() · drawBox() · drawLine() · drawXBM()">
+        <header>
+          <h2>U8g2 文字、图形与曲线</h2>
+          <p>按像素定位文字，画点、线和矩形，把信号值映射到边框内。</p>
+        </header>
+        <section id="drawing-1">
+          <h3>先定坐标和文字基线</h3>
+          <p>沿用 OLED 专题已初始化的 <code>oled</code> 对象和默认方向。左上角为 (0, 0)，向右 x 增大，向下 y 增大。128 × 64 屏幕最后一个像素为 (127, 63)。以下绘制片段都放在清空和发送之间。</p>
+          <dl>
+            <dt><code>oled.setFont(u8g2_font_6x12_tf)</code></dt><dd>选定字体。文字的高度、宽度和基线位置会随字体变化。</dd>
+            <dt><code>oled.setCursor(x, y)</code></dt><dd>设定后续文字起点，默认 y 是基线。两行分别设为 16 和 32。</dd>
+            <dt><code>oled.print(value)</code></dt><dd>按数据类型直接输出。例如 <code>oled.print(WiFi.localIP())</code> 可接收 IPAddress。</dd>
+            <dt><code>oled.printf(format, ...)</code></dt><dd>在 Arduino-ESP32 上可用格式化输出。%d 传 int，%s 传指向以空字符结尾的字符串的指针。</dd>
+          </dl>
+          <figure>
+            <figcaption>两行文字 · wifiRSSI 是已经读取的有符号整数</figcaption>
+            <pre><code>oled.setCursor(0, 16);
+oled.print("Signal");
+oled.setCursor(0, 32);
+oled.printf("%d dBm", int(wifiRSSI));</code></pre>
+          </figure>
+        </section>
+        <section id="drawing-2">
+          <h3>区分端点和宽高</h3>
+          <dl>
+            <dt><code>oled.drawPixel(x, y)</code></dt><dd>点亮一个像素。只有一个采样点时也能显示。</dd>
+            <dt><code>oled.drawLine(x0, y0, x1, y1)</code></dt><dd>按两个端点连线，包含两端。</dd>
+            <dt><code>oled.drawFrame(x, y, w, h)</code></dt><dd>以左上角和宽高画空心矩形。最后一列是 x + w − 1。</dd>
+            <dt><code>oled.drawBox(x, y, w, h)</code></dt><dd>同样的参数画实心矩形。宽度随数值变化时，可用来画信号条。</dd>
+          </dl>
+          <figure>
+            <figcaption>边框与信号条 · 与曲线片段分开试画</figcaption>
+            <pre><code>oled.drawFrame(0, 36, 128, 28);
+int v = constrain(int(wifiRSSI), -40, -10);
+int w = map(v, -40, -10, 0, 126);
+if (w &gt; 0) oled.drawBox(1, 37, w, 26);</code></pre>
+          </figure>
+          <p>外框占 x = 0 至 127，y = 36 至 63。内侧宽 126、高 26。若把外框的宽度填成 127，最右一列只到 x = 126。</p>
+        </section>
+        <section id="drawing-3">
+          <h3>把采样值换成曲线坐标</h3>
+          <p>先用 <code>constrain</code> 限幅，再用 <code>map</code> 做整数映射。两处输入范围要一致。−10 dBm 强于 −40 dBm，强信号画在上方，所以 y 的输出范围从大到小。</p>
+          <figure>
+            <figcaption>单点坐标 · i 是从最新点开始计数的位置，范围 0 到 59</figcaption>
+            <pre><code>int x = map(i, 0, 59, 1, 126);
+int v = constrain(sample, -40, -10);
+int y = map(v, -40, -10, 62, 38);
+if (i == 0) oled.drawPixel(x, y);
+else oled.drawLine(prevX, prevY, x, y);
+prevX = x;
+prevY = y;</code></pre>
+          </figure>
+          <p>循环前声明 <code>int prevX = 0, prevY = 0;</code>，每轮从对应历史位置读取 <code>sample</code>。依次代入 −40、−25、−10，应得到 y = 62、50、38。完整的读写顺序见环形缓冲区。</p>
+        </section>
+        <section id="drawing-4">
+          <h3>黑白位图与轮廓</h3>
+          <p>XBM 将每行像素按八位打包，每个字节的低位在左。128 × 64 的单色图占 1024 字节，八位灰度图则占 8192 字节。</p>
+          <dl>
+            <dt><code>oled.drawXBM(x, y, w, h, bits)</code></dt><dd>依次传入左上角、像素宽高和打包后的数组。每行按整字节存储。</dd>
+          </dl>
+          <figure>
+            <figcaption>待上板检查 · 八行点阵，预期为向右箭头</figcaption>
+            <pre><code>const uint8_t bits[] = {
+  0x00, 0x10, 0x20, 0x7F,
+  0x20, 0x10, 0x00, 0x00
+};
+oled.drawXBM(60, 28, 8, 8, bits);</code></pre>
+          </figure>
+          <p>若想保留轮廓，先用灰度图比较相邻像素的差异。灰度 20、20、220、220 的相邻差值绝对值为 0、200、0，亮度突变在中间。二维图还需看竖直方向。此处仅讨论了方法。</p>
+        </section>
+        <section id="drawing-faq">
+          <h3>常见问题</h3>
+          <details><summary>为什么 println() 没有把第二行放对？</summary><p>图形屏按像素定位。明确调用两次 setCursor，换字体后重新检查行间距。</p></details>
+          <details><summary>为什么曲线从左上角多出一条线？</summary><p>旧坐标初值为 (0, 0)。第一个有效点只画点并记坐标，从第二个点起再连线。</p></details>
+          <details><summary>为什么整条曲线贴在下边框附近？</summary><p>若读数都低于 −40，限幅后就全是 −40。先看串口原始值，再一起调整限幅和映射的两端。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#oled">OLED 接线与初始化</a>
+          <a href="#ring">环形缓冲区与曲线方向</a>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+          <a href="#serial">串口调试与格式化输出</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261225-ring"><time datetime="2026-12-25">12.25</time> 从最新一格往回画 RSSI</a>
+          <a href="hardware_learning.html#d20261224-ring-draw"><time datetime="2026-12-24">12.24</time> 从最老的样本开始，向左画到最新点</a>
+          <a href="hardware_learning.html#d20261223-image"><time datetime="2026-12-23">12.23</time> 把图片变成屏幕上的点</a>
+          <a href="hardware_learning.html#d20261222-display"><time datetime="2026-12-22">12.22</time> 把网络数据排到屏幕上</a>
+          <a href="hardware_learning.html#d20261222-curve"><time datetime="2026-12-22">12.22</time> 绘制实时曲线</a>
+        </nav>
+      </article>
+
+      <article id="wifi" class="recipe" data-group="网络通信" data-keys="WiFi.h · status() · RSSI()">
+        <header>
+          <h2>Wi-Fi 连接与状态</h2>
+          <p>每次连上时打印一次地址，在线期间持续读取信号强度。</p>
+        </header>
+        <section id="wifi-1">
+          <h3>发起连接，再等状态变化</h3>
+          <p>在 PlatformIO 的 Arduino-ESP32 工程中使用框架自带的 WiFi 库。选用 2.4 GHz 网络，打开 115200 波特率的串口监视器。只在本地替换网络占位符。</p>
+          <figure>
+            <figcaption>文件顶部与 setup() · 已有 setup() 时只合并其中的语句</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;WiFi.h&gt;
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.begin("YOUR_SSID", "YOUR_PASSWORD");
+}</code></pre>
+          </figure>
+          <dl>
+            <dt><code>WiFi.begin(ssid, password)</code></dt><dd>依次传入网络名称和密码，返回调用当时的连接状态。只发起一次，后续到循环里确认。</dd>
+            <dt><code>WiFi.status()</code></dt><dd>返回当前状态枚举。用 <code>WL_CONNECTED</code> 判断是否已连上。断开时常见 <code>WL_DISCONNECTED</code>，失败原因需要另查。</dd>
+          </dl>
+        </section>
+        <section id="wifi-2">
+          <h3>只在刚连上时打印地址</h3>
+          <p>把上轮状态保存在 <code>wasOnline</code>。当本轮在线、上轮离线时输出一次，掉线后它会重新变为假。</p>
+          <figure>
+            <figcaption>loop() 中 · 每次从离线变为在线时输出一次</figcaption>
+            <pre><code>static bool wasOnline = false;
+bool online = WiFi.status() == WL_CONNECTED;
+if (online &amp;&amp; !wasOnline) {
+  Serial.println(WiFi.localIP());
+  Serial.println(WiFi.macAddress());
+}
+wasOnline = online;</code></pre>
+          </figure>
+          <dl>
+            <dt><code>WiFi.localIP()</code></dt><dd>返回 <code>IPAddress</code>，可直接传给 <code>print()</code>。配合 <code>%s</code> 时用 <code>WiFi.localIP().toString().c_str()</code>。</dd>
+            <dt><code>WiFi.macAddress()</code></dt><dd>无参数版本返回 <code>String</code>，用于 <code>%s</code> 时取 <code>.c_str()</code>。</dd>
+            <dt><code>WiFi.RSSI()</code></dt><dd>返回有符号的信号强度，单位 dBm。在线时每秒读一次，<code>int(WiFi.RSSI())</code> 搭配 <code>%d</code>。−40 dBm 比 −90 dBm 强。</dd>
+          </dl>
+          <p>RSSI 采样应放在一次性打印判断之外。串口只需打印一次地址，OLED 每次清空缓冲区后都要重画地址。</p>
+        </section>
+        <section id="wifi-3">
+          <h3>断网后怎样复查</h3>
+          <p>关掉再打开热点时，串口曾依次读到 3、6、3。代码用枚举名判断，数字仅用于对照这次记录。恢复连接后还要单独检查外网是否可用。</p>
+          <dl>
+            <dt><code>WiFi.getAutoReconnect()</code></dt><dd>返回布尔值。为真时框架启用了自动重连。</dd>
+            <dt><code>WiFi.setAutoReconnect(false)</code></dt><dd>在首次连接前调用可单独观察程序自己的重试逻辑。传入 <code>true</code> 恢复自动重连。</dd>
+            <dt><code>WiFi.reconnect()</code></dt><dd>使用已有配置重试，返回布尔值。随后继续读 <code>status()</code> 确认有没有连上。</dd>
+          </dl>
+        </section>
+        <section id="wifi-faq">
+          <h3>常见问题</h3>
+          <details><summary>明明没写重连，为什么热点恢复后又连上了？</summary><p>框架可能自动重试。先检查自动重连设置，再把自己的重试日志和 <code>reconnect()</code> 放在同一分支，才能分清是哪一方发起的。</p></details>
+          <details><summary>路由器和板子显示的信号为什么不同？</summary><p>两端接收信号的方向和采样时刻可能不同。核对设备时可在本地按 MAC 找到对应的 IP。</p></details>
+          <details><summary>关热点后连串口日志也停了，程序卡住了吗？</summary><p>把 <code>millis()</code> 或递增计数打印在网络判断外，先检查终端是否滚到了最新行。恢复后看时间有没有重新从零开始。当时停刷的原因尚未确定。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#timing">millis() 非阻塞定时</a>
+          <a href="#serial">串口调试与格式化输出</a>
+          <a href="#drawing">U8g2 文字、图形与曲线</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261222-wifi"><time datetime="2026-12-22">12.22</time> 连接并观察 Wi-Fi</a>
+          <a href="hardware_learning.html#d20261222-display"><time datetime="2026-12-22">12.22</time> 把网络数据排到屏幕上</a>
+          <a href="hardware_learning.html#d20261222-millis"><time datetime="2026-12-22">12.22</time> 定时刷新与断线重连</a>
+        </nav>
+      </article>
+
+      <article id="ble" class="recipe" data-group="网络通信" data-keys="BLE · NimBLE-Arduino · MiBeacon">
+        <header>
+          <h2>BLE 温湿度广播</h2>
+          <p>先确认能收到目标设备的广播，再判断能否从中读出变化的温湿度。</p>
+        </header>
+        <section id="ble-1">
+          <h3>先确认接收条件</h3>
+          <p>当前只讨论了接收方案，尚无实物扫描结果。计划保留温湿度计的原厂固件，用 ESP32-S3 的低功耗蓝牙硬件，在 Arduino 工程里尝试使用 NimBLE-Arduino。具体库版本、广播格式和读数都待确认。</p>
+        </section>
+        <section id="ble-2">
+          <h3>怎样判断每一步成功</h3>
+          <p>第一步看能否反复收到候选设备的广播。服务数据中的 <code>0xFE95</code> 可用于筛选小米 MiBeacon 候选帧。还需核对产品类型和帧格式，单凭这个标记无法确认是哪一台温湿度计。</p>
+          <p>第二步核对测量字段。如果受保护，需要设备对应的授权配置。取得读数后，与温湿度计屏幕对照多次变化，留意双方刷新时间可能不同。</p>
+          <p>第三步验证离线更新。已有可靠读数后，断开外网并重启接收板。观察温湿度发生变化时能否继续收到新值，避免把上次缓存误当成实时读数。</p>
+        </section>
+        <section id="ble-3">
+          <h3>先把接收与控制分开</h3>
+          <p>读出温湿度、根据阈值作判断、向家电发送命令需要分别验证。模拟读数可以检查判断逻辑，家电的开关命令和状态查询接口还要按机型核实。目前先完成接收。</p>
+        </section>
+        <section id="ble-faq">
+          <h3>常见问题</h3>
+          <details><summary>OpenWrt 路由器能直接接收吗？</summary><p>要分别核实蓝牙硬件和广播解析软件。仅凭能提供 Wi-Fi 无法判断，手头路由器的蓝牙能力尚未验证。</p></details>
+          <details><summary>必须先搭 Home Assistant 吗？</summary><p>只做广播扫描时可以先在 ESP32-S3 上检查接收效果。参考开源项目时，区分平台接入和单帧解析各自的依赖。</p></details>
+          <details><summary>手机或网页能控制家电，说明 ESP32 也能直接发命令吗？</summary><p>手机可能通过厂商服务转发，也可能使用本地接口。先核实对应机型支持的协议和状态反馈，单凭手机操作成功无法确定通信路径。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+          <a href="#oled">OLED 接线与初始化</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261224-control"><time datetime="2026-12-24">12.24</time> 从家电联动退回到先收温度</a>
+          <a href="hardware_learning.html#d20261224-ble-read"><time datetime="2026-12-24">12.24</time> 把收到广播和读出温度分开验证</a>
+          <a href="hardware_learning.html#d20261223-ble-plan"><time datetime="2026-12-23">12.23</time> 给监控器加一个温湿度数据源</a>
+        </nav>
+      </article>
+
+      <article id="timing" class="recipe" data-group="程序设计" data-keys="millis() · 时间差 · 状态机">
+        <header>
+          <h2>millis() 非阻塞定时</h2>
+          <p>一轮循环里同时处理按键、每秒刷新和断线后每五秒重试。</p>
+        </header>
+        <section id="timing-1">
+          <h3>先分清什么时候执行</h3>
+          <p>按键每轮读取。地址只在刚连上的一轮输出。采样每秒一次。前两种判断看电平或状态的变化，周期任务还需要记住上次执行的时间。</p>
+          <dl>
+            <dt><code>millis()</code></dt><dd>由 <code>Arduino.h</code> 提供，无参数，返回 <code>unsigned long</code> 类型的启动毫秒计数。每轮读取一次即可。</dd>
+            <dt><code>now - last &gt;= interval</code></dt><dd>起点和当前时间用同宽无符号数，短间隔跨越计数回绕仍可计算。用 <code>&gt;=</code>，即使错过刚好到点的那一刻也能执行。</dd>
+            <dt><code>static unsigned long last = 0;</code></dt><dd>循环内的静态变量只初始化一次。任务执行时更新起点，其他轮次保持原值。</dd>
+          </dl>
+        </section>
+        <section id="timing-2">
+          <h3>刷新和重试各记一个时间</h3>
+          <p>先在 <code>setup()</code> 初始化串口、发起 Wi-Fi 连接。以下片段使用 <code>Arduino.h</code> 和 <code>WiFi.h</code>。与连接状态片段合并时只定义一次 <code>online</code>。</p>
+          <figure>
+            <figcaption>loop() 内 · 两个独立的计时判断</figcaption>
+            <pre><code>static unsigned long lastPrint = 0, lastRetry = 0;
+unsigned long now = millis();
+bool online = WiFi.status() == WL_CONNECTED;
+
+if (now - lastPrint &gt;= 1000UL) {
+  lastPrint = now;
+  if (online) Serial.println(WiFi.RSSI());
+  else Serial.println("Offline");
+}
+if (online) {
+  lastRetry = now;
+} else if (now - lastRetry &gt;= 5000UL) {
+  lastRetry = now;
+  Serial.println("Retry");
+  WiFi.reconnect();
+}</code></pre>
+          </figure>
+          <p>在线时不断更新重试起点。掉线后，从最后一次在线开始计算约 5 秒再尝试重连。若开机始终离线，则从启动算起。两项任务都到期的那一轮应同时执行。</p>
+        </section>
+        <section id="timing-3">
+          <h3>用日志验证时序</h3>
+          <p>原来把 5 秒重试嵌在 1 秒刷新里，已经能重连。上面整理成并列判断，持续离线时预期每秒看到一次 Offline，约每五秒多一条 Retry。</p>
+        </section>
+        <section id="timing-faq">
+          <h3>常见问题</h3>
+          <details><summary>为什么每秒都重置时间，还能等到第 5 秒？</summary><p>每秒变化的是 <code>lastPrint</code>。持续掉线的前四秒里，<code>lastRetry</code> 一直保留旧值。若两项共用一个起点，重试就可能一直等不到。</p></details>
+          <details><summary>能用时间等于零表示第一次运行吗？</summary><p>初始化已经耗时，第一次读取 <code>millis()</code> 可能大于零，计数回绕时又可能为零。要开机就有画面，可以在屏幕初始化后直接画一帧。</p></details>
+          <details><summary>没到时间就 return 可以吗？</summary><p>如果直接从 <code>loop()</code> 返回，会跳过后面的按键或网络处理。用独立的 <code>if</code> 包住任务，或把提前返回放到单独函数里。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+          <a href="#buttons">GPIO 按键与消抖</a>
+          <a href="#variables">变量作用域与 static</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261226-debounce"><time datetime="2026-12-26">12.26</time> 把流程图拆成每轮 loop() 能做完的判断</a>
+          <a href="hardware_learning.html#d20261225-edge"><time datetime="2026-12-25">12.25</time> 从一直按住，到只在按下和松开时各报一次</a>
+          <a href="hardware_learning.html#d20261222-millis"><time datetime="2026-12-22">12.22</time> 定时刷新与断线重连</a>
+        </nav>
+      </article>
+
+      <article id="ring" class="recipe" data-group="程序设计" data-keys="环形数组 · 取余 · count">
+        <header>
+          <h2>环形缓冲区与曲线方向</h2>
+          <p>保留最近 60 个采样值，每次只写一格，最新的点始终画在左边。</p>
+        </header>
+        <section id="ring-1">
+          <h3>写入位置和有效点数分开记</h3>
+          <p>移位版把旧值从后往前搬，再把新值写入下标 0。环形版让旧值留在原处，另用 <code>next</code> 表示下一次写入位置，用 <code>count</code> 表示已经有多少个有效样本。</p>
+          <figure>
+            <figcaption>跨轮状态 · 放在采样判断外，与绘图共用</figcaption>
+            <pre><code>static int historyRSSI[60] = {};
+static int next = 0, count = 0;</code></pre>
+          </figure>
+          <figure>
+            <figcaption>写入 · 每取得一次新的 wifiRSSI 才执行一次</figcaption>
+            <pre><code>historyRSSI[next] = wifiRSSI;
+next = (next + 1) % 60;
+if (count &lt; 60) ++count;</code></pre>
+          </figure>
+          <p>写完第 60 个样本，<code>next</code> 回到 0，<code>count</code> 停在 60。第 61 个样本覆盖第 1 个，<code>next</code> 变成 1。翻页重画时不要再写入。</p>
+        </section>
+        <section id="ring-2">
+          <h3>从最新一格向后读</h3>
+          <p>刚写完后，最新值在 <code>next</code> 前一格。复制一个读取下标 <code>pos</code>，每次减一，横坐标向右增大。这样重画多少次都不影响下次写入。</p>
+          <figure>
+            <figcaption>绘图片段 · 放在 OLED 清空与发送之间，使用已初始化的 oled</figcaption>
+            <pre><code>int pos = (next + 59) % 60;
+int prevX = 0, prevY = 0;
+for (int i = 0; i &lt; count; ++i) {
+  int x = map(i, 0, 59, 1, 126);
+  int v = constrain(historyRSSI[pos], -40, -10);
+  int y = map(v, -40, -10, 62, 38);
+  if (i == 0) oled.drawPixel(x, y);
+  else oled.drawLine(prevX, prevY, x, y);
+  prevX = x;
+  prevY = y;
+  pos = (pos + 59) % 60;
+}</code></pre>
+          </figure>
+          <dl>
+            <dt><code>(next + 59) % 60</code></dt><dd>在 60 格里后退一步。加 59 可避免下标为 0 时直接减一产生负数。</dd>
+            <dt><code>(next + 60 - count) % 60</code></dt><dd>找到最老的有效值。若从这里开始，读取位置每次加一并取余，横坐标则从右向左递减。两种读法选其一。</dd>
+          </dl>
+        </section>
+        <section id="ring-3">
+          <h3>用样本序号检查边界</h3>
+          <p>零个点跳过绘图，一个点只画点，两个点才连线。把样本换成连续序号，第 61 次写入后从左到右应为 61 到 2，一共 59 条线段。移位版已有滚动画面，环形版的修正按手推和模拟记录，画面待复核。</p>
+        </section>
+        <section id="ring-faq">
+          <h3>常见问题</h3>
+          <details><summary>只写 next % 60 为什么不动？</summary><p>0 到 59 对 60 取余仍是原值，先加一才能向前走。读取时也要把计算结果存回临时下标。</p></details>
+          <details><summary>为什么不用 0 表示空位？</summary><p>样本本身可能为 0。按有效点数循环就能区分空和满，也不依赖数组中的数值。</p></details>
+          <details><summary>曲线突然成了一条平线，先查哪里？</summary><p>确认每轮读的是 <code>historyRSSI[pos]</code>，同时检查 <code>pos</code> 是否有变化。再看限幅和映射范围是否一致，如果所有读数都低于下限，点也会挤到同一高度。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#drawing">U8g2 文字、图形与曲线</a>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+          <a href="#timing">millis() 非阻塞定时</a>
+          <a href="#structs">结构体与类型声明</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-structs"><time datetime="2026-12-27">12.27</time> 用 WiFiInfo 一起保存地址和曲线</a>
+          <a href="hardware_learning.html#d20261225-ring"><time datetime="2026-12-25">12.25</time> 从最新一格往回画 RSSI</a>
+          <a href="hardware_learning.html#d20261224-ring-write"><time datetime="2026-12-24">12.24</time> 每秒只写一个位置</a>
+          <a href="hardware_learning.html#d20261224-ring-draw"><time datetime="2026-12-24">12.24</time> 从最老的样本开始，向左画到最新点</a>
+          <a href="hardware_learning.html#d20261222-curve"><time datetime="2026-12-22">12.22</time> 绘制实时曲线</a>
+        </nav>
+      </article>
+
+      <article id="variables" class="recipe" data-group="程序设计" data-keys="C++ · 局部变量 · 全局变量 · static · 自增">
+        <header>
+          <h2>变量作用域与 static</h2>
+          <p>先确定哪些函数要访问变量，再判断它需要保留到下一轮循环，还是下次上电。</p>
+        </header>
+        <section id="variables-1">
+          <h3>谁能访问，能保留多久</h3>
+          <dl>
+            <dt><code>int a = 0;</code></dt><dd>写在 <code>loop()</code> 函数体内时，每次执行到这里都会重新初始化，适合本轮临时值。</dd>
+            <dt><code>static int a = 0;</code></dt><dd>写在函数内时，名字只在相应作用域可见，数值可保留到下次调用。适合只有一个函数会用到的计数或标志。</dd>
+            <dt><code>uint32_t bootCount = 0;</code></dt><dd>放在函数外时，后面的 <code>setup()</code> 和 <code>loop()</code> 都能使用它。也可把值作为参数传给其他函数，减少共享变量。</dd>
+          </dl>
+          <p>全局变量与静态局部变量省略初值时，这里的整数会被零初始化。普通局部整数必须先赋值再读取。三种写法都不能靠 RAM 保存断电前的计数。</p>
+        </section>
+        <section id="variables-2">
+          <h3>用连续输出检查作用域</h3>
+          <p>在 <code>setup()</code> 中先调用 <code>Serial.begin(115200)</code>。下面用一秒延时方便观察，接回需要持续读按键的程序时用 <code>millis()</code> 定时。</p>
+          <figure>
+            <figcaption>loop() 内 · 比较连续调用和复位</figcaption>
+            <pre><code>static int a = 0;
+Serial.println(++a);
+delay(1000);</code></pre>
+          </figure>
+          <p>预期依次打印 1、2、3，复位后重新从 1 开始。去掉 <code>static</code> 再观察，每次都会先把 a 设为 0，结果一直是 1。</p>
+        </section>
+        <section id="variables-faq">
+          <h3>常见问题</h3>
+          <details><summary>setup() 和 loop() 都写一个 a，能接着用吗？</summary><p>各自定义的局部变量互相独立。若只有循环需要计数，就在循环里保留一个静态局部变量。若启动时读值、循环时显示，可用两者都能访问的全局变量。</p></details>
+          <details><summary>自增还要写 a = a++ 吗？</summary><p>直接写 <code>++a;</code>。后置 <code>a++</code> 表达式产生旧值，再把它赋回同一变量有问题。想先加一再打印，写 <code>Serial.println(++a);</code>。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#timing">millis() 非阻塞定时</a>
+          <a href="#preferences">Preferences 与 NVS 读写</a>
+          <a href="#serial">串口调试与格式化输出</a>
+          <a href="#structs">结构体与类型声明</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261225-preferences"><time datetime="2026-12-25">12.25</time> 用 Preferences 保存启动次数</a>
+          <a href="hardware_learning.html#d20261222-counter"><time datetime="2026-12-22">12.22</time> 让变量跨循环保留</a>
+        </nav>
+      </article>
+
+      <article id="structs" class="recipe" data-group="程序设计" data-keys="struct · WiFiRSSI · does not name a type">
+        <header>
+          <h2>结构体与类型声明</h2>
+          <p>看懂 WiFiInfo 里嵌套的采样数组，区分类型、对象和成员。</p>
+        </header>
+        <section id="structs-1">
+          <h3>先定义成员的类型</h3>
+          <p>先定义保存曲线的类型，再把它放入网络信息。编译器看到按值存放的成员时，需要知道它占多大空间。仅写 <code>struct WiFiRSSI;</code> 还不够。</p>
+          <figure>
+            <figcaption>文件顶部 · 已包含 Arduino.h 和 WiFi.h，替换对应定义</figcaption>
+            <pre><code>struct WiFiRSSI {
+  int16_t rssi[60] = {};
+  uint8_t index = 0;
+  uint8_t count = 0;
+};
+
+struct WiFiInfo {
+  bool status = false;
+  IPAddress ip;
+  String mac;
+  WiFiRSSI rssi;
+};
+
+WiFiInfo info{};</code></pre>
+          </figure>
+        </section>
+        <section id="structs-2">
+          <h3>从左到右读成员</h3>
+          <dl>
+            <dt><code>WiFiRSSI rssi;</code></dt><dd>左边是类型名，右边是 WiFiInfo 里面的成员名。</dd>
+            <dt><code>WiFiInfo info{};</code></dt><dd>用 WiFiInfo 创建对象 info。两对花括号用途不同，类型定义里的花括号列出成员，这里用于初始化。</dd>
+            <dt><code>info.rssi.rssi[i]</code></dt><dd>第一个 rssi 取出曲线结构体，第二个 rssi 取出数组，最后按下标读一个采样。两个成员在不同的作用域，名字可以相同。</dd>
+            <dt><code>info.rssi.index / info.rssi.count</code></dt><dd>前者指向下次写入的位置，范围 0 至 59。后者表示有效点数，最多为 60。</dd>
+          </dl>
+        </section>
+        <section id="structs-3">
+          <h3>给显示函数传数据</h3>
+          <p>画面只读取数据时，可以把同一个对象按常量引用传入。先确保 WiFiInfo 已完整定义。</p>
+          <figure>
+            <figcaption>函数声明 · 函数定义也要使用相同的参数类型</figcaption>
+            <pre><code>void drawPageOne(const WiFiInfo &amp;info);
+void drawPageTwo(const WiFiInfo &amp;info);</code></pre>
+          </figure>
+          <p>调用时写 <code>drawPageOne(info);</code>。参数里的 &amp; 表示引用，const 限制函数通过该引用修改数据。这里仅给出声明，需要保留对应的函数体。</p>
+        </section>
+        <section id="structs-faq">
+          <h3>常见问题</h3>
+          <details><summary>WiFiRSSI does not name a type，该先查什么？</summary><p>先保存并构建，从第一条编译错误开始看。检查拼写、定义末尾分号、作用域、条件编译和同名标识符。截图里类型已写在成员前面，仅凭编辑器画线无法判定根因。若构建通过而红线仍在，再检查编辑器索引。</p></details>
+          <details><summary>写了 struct 是否就有了对象？</summary><p>只写类型定义描述了数据的结构。还要有 <code>WiFiInfo info{};</code> 这样的定义才能用对象名访问成员。OLED 对象同样需要定义。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#variables">变量作用域与 static</a>
+          <a href="#ring">环形缓冲区与曲线方向</a>
+          <a href="#oled">OLED 接线与初始化</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-structs"><time datetime="2026-12-27">12.27</time> 用 WiFiInfo 一起保存地址和曲线</a>
+        </nav>
+      </article>
+
+      <article id="pio" class="recipe" data-group="开发环境" data-keys="platformio.ini · lib_deps · upload_speed · monitor_speed · VS Code">
+        <header>
+          <h2>PlatformIO 工程配置与烧录</h2>
+          <p>在 VS Code 里配好 ESP32-S3 的板型、分区和库，分开检查编译、上传与串口输出。</p>
+        </header>
+        <section id="pio-1">
+          <h3>从模组丝印选工程参数</h3>
+          <p>这块模组的丝印是 <code>ESP32-S3-WROOM-1 N16R8</code>。在 VS Code 的 PlatformIO 中新建工程，选 <code>esp32-s3-devkitc-1</code> 和 Arduino 框架。打开工程根目录的 <code>platformio.ini</code>，把下列字段合并到正在用的环境里，保留已有环境名和其他依赖。</p>
+          <figure>
+            <figcaption>platformio.ini · N16R8 配置节选</figcaption>
+            <pre><code>[env:esp32-s3-devkitc-1]
+platform = espressif32
+board = esp32-s3-devkitc-1
+framework = arduino
+board_upload.flash_size = 16MB
+board_build.partitions = default_16MB.csv
+monitor_speed = 115200
+lib_deps =
+    olikraus/U8g2</code></pre>
+          </figure>
+          <dl>
+            <dt><code>board_upload.flash_size</code></dt><dd>按实物覆盖通用板型的 Flash 容量，仅影响当前环境。</dd>
+            <dt><code>board_build.partitions</code></dt><dd>指定分区表。已有数据时，切换前核对新旧分区的位置与大小。</dd>
+            <dt><code>lib_deps</code></dt><dd>把第三方库 U8g2 加入构建。Arduino-ESP32 已提供 Wire、WiFi 和 Preferences。</dd>
+            <dt><code>upload_speed</code></dt><dd>上传工具写入固件时使用的串口速率。</dd>
+            <dt><code>monitor_speed</code></dt><dd>监视器读日志时使用的速率，与程序里的 <code>Serial.begin(115200)</code> 对齐。</dd>
+          </dl>
+        </section>
+        <section id="pio-2">
+          <h3>分三步检查</h3>
+          <p>在 <code>src/main.cpp</code> 引入 <code>Arduino.h</code>，保留一个 <code>setup()</code> 和一个 <code>loop()</code>。把串口初始化、打印 Hello 放进 <code>setup()</code>。先执行 Build，核对依赖列表和程序空间上限，再执行 Upload。最后打开 Monitor，按一次 RESET 看 Hello。</p>
+          <p>终端停在 <code>Compiling</code> 时，先看是否在首次编译框架和库。保留缓存方便下次增量编译。进入 <code>Writing</code> 后，工具发送的是已生成的固件。此时改动源码要等这轮上传结束，再保存并重新上传。</p>
+        </section>
+        <section id="pio-3">
+          <h3>保留成员提示</h3>
+          <p>只想关闭当前工程的整行预测时，将这两个字段合并进 <code>.vscode/settings.json</code>，已有配置要保留。输入 <code>Serial.</code> 可检查成员列表是否仍会弹出。</p>
+          <figure>
+            <figcaption>.vscode/settings.json · 两项编辑器设置</figcaption>
+            <pre><code>{
+  "editor.inlineSuggest.enabled": false,
+  "editor.suggestOnTriggerCharacters": true
+}</code></pre>
+          </figure>
+        </section>
+        <section id="pio-faq">
+          <h3>常见问题</h3>
+          <details><summary>Flash 有 16 MiB，maximum_size 也填整片容量吗？</summary><p>程序能否装下取决于单个应用分区。手动调大 <code>board_upload.maximum_size</code> 只能改变大小检查，无法给应用分区扩容。这次用的表中，单个 APP 为 <code>0x640000</code> 字节，可与构建日志对照。</p></details>
+          <details><summary>调高上传速率能让编译更快吗？</summary><p><code>upload_speed</code> 只影响写入阶段，稳定性还取决于转接芯片和线材。编译慢要检查构建阶段。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#serial">串口调试与格式化输出</a>
+          <a href="#flash">内存、Flash 分区与 OTA</a>
+          <a href="#oled">OLED 接线与初始化</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261222-pio"><time datetime="2026-12-22">12.22</time> 配置工程与烧录</a>
+        </nav>
+      </article>
+
+      <article id="serial" class="recipe" data-group="开发环境" data-keys="Serial · CP210x · RESET · printf · c_str()">
+        <header>
+          <h2>串口调试与格式化输出</h2>
+          <p>从启动日志找到自己打印的第一行，再按数据类型选择 print、println 或 printf。</p>
+        </header>
+        <section id="serial-1">
+          <h3>接线与初始化</h3>
+          <p>这块板左侧的 UART 口通过 CP210x 转接，右侧 USB 口直连 ESP32-S3。先用左侧 UART，选设备管理器里对应的串口。在 <code>src/main.cpp</code> 顶部包含 <code>Arduino.h</code>，将 <code>monitor_speed</code> 设为 115200。</p>
+          <figure>
+            <figcaption>setup() 开头 · 每次启动打印一次</figcaption>
+            <pre><code>Serial.begin(115200);
+Serial.println("Hello, ESP32!");</code></pre>
+          </figure>
+          <p>先开监视器，再按 RESET。已有测试中，松开按键后先出现启动日志，再出现一次 Hello。</p>
+        </section>
+        <section id="serial-2">
+          <h3>选择输出方式</h3>
+          <dl>
+            <dt><code>Serial.begin(115200)</code></dt><dd>初始化串口，参数是波特率。</dd>
+            <dt><code>Serial.print(v)</code></dt><dd>输出值，后面的内容接在同一行。</dd>
+            <dt><code>Serial.println(v)</code></dt><dd>输出值后换行。标签和数字要放在同一行时，最后一次输出再用它。</dd>
+            <dt><code>Serial.printf(format, ...)</code></dt><dd>用格式串指定类型和布局，需要换行时自己写 <code>\n</code>。有符号的 <code>int</code> 用 <code>%d</code>，以零结尾的字符串用 <code>%s</code>。</dd>
+          </dl>
+          <figure>
+            <figcaption>已连接且已引入 WiFi.h · 两种等价的输出方式，任选一种</figcaption>
+            <pre><code>int rssi = int(WiFi.RSSI());
+
+Serial.print("RSSI = ");
+Serial.print(rssi);
+Serial.println(" dBm");
+
+Serial.printf("RSSI = %d dBm\n", rssi);</code></pre>
+          </figure>
+        </section>
+        <section id="serial-3">
+          <h3>按顺序读启动日志</h3>
+          <p>先看 <code>rst</code> 和 <code>boot</code> 了解复位原因、启动方式。接下来的 <code>SPIWP</code>、<code>mode</code> 和 <code>clock div</code> 说明 Flash 写保护引脚配置、读取模式和时钟分频。每条 <code>load</code> 表示装入一段内容，<code>len</code> 是字节数。看到 <code>entry</code> 后再找自己写的 Hello。</p>
+        </section>
+        <section id="serial-faq">
+          <h3>常见问题</h3>
+          <details><summary>按着 RESET，为什么串口还在？</summary><p>左侧转接芯片仍然通电，电脑还能识别它。右侧直连口随主控重启，可能重新枚举。</p></details>
+          <details><summary>只在第一行附近乱码，怎么查？</summary><p>先核对两端的 115200，再先打开监视器、后复位。若后续数值始终可读，开头可能没有捕获完整。这次没有确定具体根因。</p></details>
+          <details><summary>为什么 print 能直接输出 IP，printf 要转换两次？</summary><p><code>print</code> 可接收 IPAddress 对象。<code>%s</code> 需要字符指针，因此写 <code>WiFi.localIP().toString().c_str()</code>。无参 <code>WiFi.macAddress()</code> 已经返回 String，只需调用 <code>c_str()</code>。在 VS Code 里悬停或按 F12，先看所用重载的返回类型。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#pio">PlatformIO 工程配置与烧录</a>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+          <a href="#drawing">U8g2 文字、图形与曲线</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261222-serial"><time datetime="2026-12-22">12.22</time> 认板与验证串口</a>
+          <a href="hardware_learning.html#d20261222-counter"><time datetime="2026-12-22">12.22</time> 让变量跨循环保留</a>
+          <a href="hardware_learning.html#d20261222-display"><time datetime="2026-12-22">12.22</time> 把网络数据排到屏幕上</a>
+        </nav>
+      </article>
+
+      <article id="preferences" class="recipe" data-group="数据存储" data-keys="Preferences.h · begin() · getUInt() · putUInt() · end()">
+        <header>
+          <h2>Preferences 与 NVS 读写</h2>
+          <p>按命名空间、键名和类型读回一个整数，写回后关闭访问，让循环只读取 RAM。</p>
+        </header>
+        <section id="preferences-1">
+          <h3>配置一次，启动时读写</h3>
+          <p>NVS 是 Flash 中保存键值的非易失性存储。Arduino-ESP32 自带 <code>Preferences.h</code>，无需另装库。这里在 <code>system</code> 命名空间中使用 <code>bootCount</code> 键，每次启动只更新一次。</p>
+          <figure>
+            <figcaption>src/main.cpp 顶部 · 保存本次启动的计数和写入结果</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;Preferences.h&gt;
+
+uint32_t bootCount = 0;
+bool saved = false;</code></pre>
+          </figure>
+          <figure>
+            <figcaption>setup() 内 · 读旧值、加一、写回、关闭</figcaption>
+            <pre><code>Preferences prefs;
+if (prefs.begin("system", false)) {
+  bootCount = prefs.getUInt("bootCount", 0) + 1;
+  saved = prefs.putUInt("bootCount", bootCount) == sizeof(bootCount);
+  prefs.end();
+}</code></pre>
+          </figure>
+        </section>
+        <section id="preferences-2">
+          <h3>按调用顺序检查返回值</h3>
+          <dl>
+            <dt><code>prefs.begin("system", false)</code></dt><dd>打开命名空间，成功返回 true。第二个参数是只读开关，false 允许读写，true 只读已有命名空间。</dd>
+            <dt><code>prefs.getUInt("bootCount", 0)</code></dt><dd>读取 32 位无符号整数。键不存在、类型不符或读取失败都可能返回备用值 0，不能靠 0 判断首次启动。</dd>
+            <dt><code>prefs.putUInt("bootCount", bootCount)</code></dt><dd>写回同一键。成功返回写入的字节数 4，失败返回 0。这里的 saved 只能说明写回是否成功。</dd>
+            <dt><code>prefs.end()</code></dt><dd>关闭当前访问并释放句柄。值要先写回，关闭后再次读写需重新打开。</dd>
+          </dl>
+        </section>
+        <section id="preferences-3">
+          <h3>验证断电保存</h3>
+          <p>在串口或屏幕刷新时检查 <code>saved</code>，成功才显示 <code>bootCount</code>。新键首次启动预期为 1，保持运行时重复刷新不再增加。按一次 RESET 后应当加 1。已有工程修正键值类型后，启动次数已能正常递增。</p>
+        </section>
+        <section id="preferences-faq">
+          <h3>常见问题</h3>
+          <details><summary>为什么每次重启都从 1 开始？</summary><p>先查有没有每次启动都调用 <code>putUInt("bootCount", 0)</code>，然后核对键名大小写和读写类型。曾混用 <code>getUInt()</code> 和 <code>putInt()</code>，应将两端统一为 UInt。</p></details>
+          <details><summary>全局变量写 0 会抹掉原来的数吗？</summary><p>变量初值只影响 RAM。<code>getUInt()</code> 的第二个参数是备用值。只有把 0 作为数据成功写回这个键，才会把存储值改为 0。</p></details>
+          <details><summary>begin() 返回的是地址吗？为什么 end() 后还能显示？</summary><p><code>begin()</code> 返回打开是否成功，对象内部持有标识这次访问的句柄。关闭后，已经复制到全局变量的数仍在 RAM 里，可直接显示。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#flash">内存、Flash 分区与 OTA</a>
+          <a href="#variables">变量作用域与 static</a>
+          <a href="#serial">串口调试与格式化输出</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261225-preferences"><time datetime="2026-12-25">12.25</time> 用 Preferences 保存启动次数</a>
+          <a href="hardware_learning.html#d20261222-flash"><time datetime="2026-12-22">12.22</time> 读懂内存与分区</a>
+        </nav>
+      </article>
+
+      <article id="flash" class="recipe" data-group="数据存储" data-keys="N16R8 · PSRAM · app0 · app1 · otadata · FAT · SPIFFS">
+        <header>
+          <h2>内存、Flash 分区与 OTA</h2>
+          <p>读懂分区表的起点和大小，判断固件、运行数据、配置与图片各占哪一块空间。</p>
+        </header>
+        <section id="flash-1">
+          <h3>先判断断电后要不要保留</h3>
+          <p>这块 N16R8 模组有 16 MiB Flash 和 8 MiB PSRAM。片内 RAM 和外部 PSRAM 用于运行时数据，断电后会丢失。最近 60 个采样点可留在 RAM。Flash 保存固件、配置和文件。</p>
+          <p>NVS 适合启动次数这类小键值。FAT 和 SPIFFS 都是文件系统，文件分区同时容纳管理信息与文件内容，适合独立的字库和图片。</p>
+        </section>
+        <section id="flash-2">
+          <h3>按 CSV 核对容量</h3>
+          <p>每行从 <code>Offset</code> 开始，占用 <code>Size</code> 字节。两者相加得到结束边界，减 1 才是最后一个字节的地址。这次对照的两份 16 MiB 表给固件和文件留出的空间不同。</p>
+          <dl>
+            <dt><code>SPIFFS 方案</code></dt><dd>两个应用分区各 6.25 MiB，文件分区 3.375 MiB。</dd>
+            <dt><code>FAT 方案</code></dt><dd>两个应用分区各 3 MiB，文件分区 9.875 MiB。</dd>
+          </dl>
+          <p>先检查每个 APP 分区能否独立放下完整固件并保留升级余量，再比较文件空间。上面是两份具体分区表的分配结果，文件系统名称本身不决定容量。</p>
+        </section>
+        <section id="flash-3">
+          <h3>双分区升级顺序</h3>
+          <p>以从 <code>app0</code> 启动为例。运行中的程序将新固件写进 <code>app1</code>，写完校验后更新 <code>otadata</code> 的启动选择。设备重启，引导程序才会按记录选择新固件。这一步目前只读表、讨论了流程，尚未实施 OTA。</p>
+        </section>
+        <section id="flash-faq">
+          <h3>常见问题</h3>
+          <details><summary>0xFF0000 后面还有空闲空间吗？</summary><p>这份表的 <code>coredump</code> 从 <code>0xFF0000</code> 开始，长度 <code>0x10000</code>。相加为 <code>0x1000000</code>，刚好是 16 MiB 的结束边界。末字节是 <code>0xFFFFFF</code>。</p></details>
+          <details><summary>累计开机时间要每秒写 Flash 吗？</summary><p>讨论的方案是每秒在 RAM 计时，每分钟保存一次总数。若保存都按时成功，突然掉电通常丢失最近约一分钟的增量。该方案尚未上板。</p></details>
+          <details><summary>换图片也要 OTA 吗？</summary><p>编入固件的数组改动后需要重新构建固件。若程序具备接收图片的能力，可直接换图，重启后仍需保留时再写入文件区。传图还处于方案讨论阶段。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#preferences">Preferences 与 NVS 读写</a>
+          <a href="#pio">PlatformIO 工程配置与烧录</a>
+          <a href="#drawing">U8g2 文字、图形与曲线</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261223-image"><time datetime="2026-12-23">12.23</time> 把图片变成屏幕上的点</a>
+          <a href="hardware_learning.html#d20261222-flash"><time datetime="2026-12-22">12.22</time> 读懂内存与分区</a>
+          <a href="hardware_learning.html#d20261222-pio"><time datetime="2026-12-22">12.22</time> 配置工程与烧录</a>
+        </nav>
+      </article>
+
+      <article id="rtos" class="recipe" data-group="系统与硬件" data-keys="FreeRTOS · loopTask · pcTaskGetName() · uxTaskGetNumberOfTasks()">
+        <header>
+          <h2>FreeRTOS 与 loopTask</h2>
+          <p>弄清谁在调用 setup() 和 loop()，以及等待一秒会影响哪些代码。</p>
+        </header>
+        <section id="rtos-1">
+          <h3>Arduino 框架的执行顺序</h3>
+          <p>在这个 Arduino-ESP32 工程里，框架已经使用 FreeRTOS。框架创建的 <code>loopTask</code> 先调用一次 <code>setup()</code>，然后反复调用 <code>loop()</code>。即使没有手动创建任务，代码也已经在任务里运行。</p>
+        </section>
+        <section id="rtos-2">
+          <h3>查看当前任务</h3>
+          <figure>
+            <figcaption>src/main.cpp 顶部 · 引入任务接口</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;freertos/FreeRTOS.h&gt;
+#include &lt;freertos/task.h&gt;</code></pre>
+          </figure>
+          <figure>
+            <figcaption>串口初始化后 · 待上板核对</figcaption>
+            <pre><code>Serial.println(pcTaskGetName(NULL));
+Serial.println(uxTaskGetNumberOfTasks());</code></pre>
+          </figure>
+          <dl>
+            <dt><code>pcTaskGetName(NULL)</code></dt><dd>传入空句柄，返回当前调用任务的名称。</dd>
+            <dt><code>uxTaskGetNumberOfTasks()</code></dt><dd>返回系统当前管理的任务数量，包含系统任务。</dd>
+          </dl>
+          <p>可在 <code>setup()</code> 和 <code>loop()</code> 各打印一次，预期名称都是 <code>loopTask</code>。任务总数随运行状态变化。以上查询尚未上板验证。</p>
+        </section>
+        <section id="rtos-faq">
+          <h3>常见问题</h3>
+          <details><summary>delay(1000) 时 Wi-Fi 也停了吗？</summary><p>调用它的任务要等待约一秒，同一轮中后续的绘图也会推迟。其他就绪任务仍有机会运行，包括处理 Wi-Fi 的任务。</p></details>
+          <details><summary>怎样判断还能不能加新任务？</summary><p>重点看栈空间、处理耗时和刷新能否按时完成。任务总数本身无法说明性能余量。</p></details>
+          <details><summary>它和路由器的 Linux 有什么区别？</summary><p>Linux 可以把独立程序作为进程运行。这里的任务通常与应用一起编进同一份固件，共享地址空间。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#timing">millis() 非阻塞定时</a>
+          <a href="#wifi">Wi-Fi 连接与状态</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261223-rtos"><time datetime="2026-12-23">12.23</time> 弄清谁在运行 loop()</a>
+        </nav>
+      </article>
+
+      <article id="pcb" class="recipe" data-group="系统与硬件" data-keys="原理图 · BOM · 封装 · 排母 · 贴片电阻 · 3D 打印">
+        <header>
+          <h2>PCB、焊接与外壳尺寸</h2>
+          <p>把杜邦线原型改成可插拔底板前，先核对电气连接、封装、孔距和装配空间。</p>
+        </header>
+        <section id="pcb-1">
+          <h3>第一版底板的范围</h3>
+          <p>保留现成的开发板和 OLED 模块，用底板铜线替代杜邦线，用排母固定可拔插的模块。这样能沿用开发板已有的供电、下载电路。当前仅讨论了方案，未打样或实焊。</p>
+        </section>
+        <section id="pcb-2">
+          <h3>用同一个排母核对四份资料</h3>
+          <dl>
+            <dt><code>原理图</code></dt><dd>逐个引脚核对去向，尤其是模块方向和供电、地线、信号线的对应关系。</dd>
+            <dt><code>BOM</code></dt><dd>按位号列出型号、数量、封装。交给工厂装配时，要与坐标文件中的位号一致。</dd>
+            <dt><code>PCB</code></dt><dd>对照实物测孔距、排距、板边与安装孔位置，确认两排针能同时插入。</dd>
+            <dt><code>外壳模型</code></dt><dd>按模块插到底后的总高度留空间。把屏幕可视区、接口和安装孔画在同一套尺寸图上。</dd>
+          </dl>
+          <p>装配时检查屏幕边缘有没有被挡住，插头带着外皮能否插到底，摇杆推到极限时是否会碰壳。具体数值仍需实测。</p>
+        </section>
+        <section id="pcb-3">
+          <h3>选封装与手焊顺序</h3>
+          <p>按英制封装，1206 电阻约为 3.2 × 1.6 mm，0805 约为 2.0 × 1.25 mm。电气要求与空间允许时，先选较大的封装，并给烙铁头留出位置。</p>
+          <p>讨论过的做法是先给一侧焊盘少量上锡，用镊子夹住电阻，重新熔锡并对齐。移开烙铁，等焊锡凝固再松镊子，最后焊另一端。</p>
+        </section>
+        <section id="pcb-faq">
+          <h3>常见问题</h3>
+          <details><summary>打板后还得自己焊吗？</summary><p>只下 PCB 订单会收到裸板。若要工厂焊接，需要选装配服务并逐个确认代焊位号。小贴片可交给工厂，排母也可自己焊。通孔件是否包含在服务中要看所选工艺与订单。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#oled">OLED 接线与初始化</a>
+          <a href="#i2c">I²C 总线与地址扫描</a>
+          <a href="#buttons">GPIO 按键与消抖</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261223-assembly"><time datetime="2026-12-23">12.23</time> 从接线原型到 PCB 和外壳</a>
+        </nav>
+      </article>
+
+    </main>
+  </div>
+  <footer class="bottom"><a href="#catalog">全部专题 ↑</a><a href="hardware_learning.html">回到学习时间线 →</a></footer>
+</body>
+</html>

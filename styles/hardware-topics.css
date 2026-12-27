@@ -1,0 +1,98 @@
+.handbook h1 a {display:flex; align-items:center; gap:12px; color:inherit; text-decoration:none}
+.handbook #top {padding-bottom:6px}
+.handbook .mast {margin-top:18px}
+.find {display:flex; gap:8px; align-items:center}
+.find input {width:315px; max-width:100%}
+.handbook button:hover {background:#e2eddf}
+.caption,.filters,.jumps {display:flex; align-items:center; flex-wrap:wrap}
+.caption {justify-content:space-between; font-size:15px; margin:24px 0 14px}
+.caption a {font-weight:700}
+#matches {color:var(--muted); font-size:14px}
+.filters {gap:8px; margin:0 0 22px}
+.filters button {height:36px; font-size:14px; padding:0 14px; border-radius:20px}
+.filters [aria-pressed=true] {background:var(--green); color:white; border-color:var(--green)}
+#groups {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px}
+.group {display:contents}
+.group h2 {display:none}
+.entry {
+  display:flex; flex-direction:column; align-items:start; position:relative; gap:7px;
+  border:1px solid var(--rule); border-radius:13px; background:#fffef9; padding:18px 20px;
+}
+.entry:hover {background:#f4f8f0; text-decoration:none; border-color:#81a892}
+.entry::after {content:"→"; position:absolute; right:18px; top:11px; font-size:21px; color:#699983}
+.entry small {font-size:13px; color:var(--branch); font-weight:600; letter-spacing:.08em}
+.entry strong {font-size:19px; line-height:1.45; color:#184d41}
+.entry .intro {font-size:15px; line-height:1.7; margin:0 0 7px; color:#424f48}
+.entry .hint {font:13px/1.6 ui-monospace,Consolas,monospace; margin-top:auto; color:#4a6b60}
+#none {margin:20px 0 80px; color:var(--muted)}
+.reading-topic #layout {display:grid; grid-template-columns:285px minmax(0,1fr); gap:clamp(24px,5vw,78px); align-items:start}
+.reading-topic #catalog {
+  position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; scrollbar-width:thin;
+  scrollbar-color:#a8bbac transparent; padding:4px 16px 20px 0; border-right:1px solid var(--rule);
+}
+.reading-topic #groups {display:block}
+.reading-topic .group {display:block; margin-bottom:14px}
+.reading-topic .group h2 {
+  display:block; font:600 13px/1.6 system-ui,sans-serif; color:var(--branch);
+  padding:3px 10px; letter-spacing:.09em;
+}
+.reading-topic .caption {margin:15px 10px}
+.reading-topic .entry {padding:7px 10px; border-radius:7px; background:transparent; border:none}
+.reading-topic .filters,.reading-topic .entry :not(strong),.reading-topic .entry::after {display:none}
+.reading-topic .entry strong {font-size:15px; color:var(--ink); font-weight:400}
+.reading-topic .entry:hover {background:#eef3ea}
+.reading-topic .entry[aria-current] {background:#dcecdf}
+.reading-topic .entry[aria-current] strong {font-weight:700; color:var(--green)}
+.handbook #topics {width:100%; max-width:800px; min-width:0; margin:0}
+.handbook:not(.ready) #topics {margin:auto}
+.handbook:not(.ready) #catalog {display:none}
+#topics article.recipe {margin:0; border:0; line-height:1.85}
+#topics header {padding:24px 0}
+#topics header h2 {font-size:clamp(24px,2.65vw,33px); margin-top:9px; color:#184d41}
+#topics .crumb {font-size:14px; text-decoration:none; font-weight:600}
+#topics .crumb:hover {text-decoration:underline}
+#topics .jumps {gap:6px 18px; margin-top:18px; font-size:14px}
+#topics .jumps a {text-decoration-color:var(--spine)}
+#topics section {padding:22px 0; border-top:1px solid var(--rule)}
+#topics h3 {margin-bottom:12px; font-size:20px; line-height:1.5; color:var(--green)}
+#topics dl {border-left:3px solid #a5c3ae; padding-left:16px}
+#topics dt code {background:none; padding:0}
+#topics dd {font-size:16px; line-height:1.8}
+#topics section > :last-child {margin-bottom:0}
+#topics details {background:#f6f1e6; border-radius:9px; padding:10px 14px}
+#topics summary {font-weight:600}
+#topics details p {padding:8px 0 4px}
+.connections,.history {padding:20px 0; border-top:1px solid var(--rule)}
+#topics .connections a {display:inline-block; margin:0 8px 8px 0; background:#e7efe4; padding:6px 10px; border-radius:7px; font-size:15px; text-decoration:none}
+#topics .connections a:hover {background:#dcecdf}
+#topics .history a {display:flex; gap:14px; padding:6px 0; text-decoration:none}
+#topics .history a:hover {text-decoration:underline}
+.history time {color:var(--branch); font-variant-numeric:tabular-nums; flex:none; line-height:2}
+#topics :focus:not(:focus-visible),#topics [tabindex="-1"]:focus {outline:0}
+@media(max-width:1000px) {
+  #groups {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .reading-topic #layout {grid-template-columns:240px minmax(0,1fr); gap:24px}
+  .find input {flex:1}
+}
+@media(max-width:800px) {
+  .reading-topic #layout {display:block}
+  .reading-topic #catalog {display:none}
+  .handbook .mast {margin-top:12px}
+  #topics section {padding:18px 0}
+  #topics header {padding:16px 0}
+  #topics dd {font-size:15px}
+  #topics dl {padding-left:12px}
+  #topics h3 {font-size:18px}
+}
+@media(max-width:580px) {
+  .handbook h1 {font-size:clamp(24px,7.4vw,30px)}
+  .handbook h1 a {gap:8px}
+  #groups {grid-template-columns:1fr; gap:10px}
+  .caption {margin:14px 0 10px}
+  .filters {margin-bottom:16px; gap:7px}
+  .filters button {font-size:13px; padding:0 10px; height:35px}
+  .entry {padding:13px 16px; gap:4px}
+  .entry strong {font-size:18px}
+  .entry .intro {margin:0 0 4px; font-size:14px}
+  #topics .jumps {gap:5px 14px}
+}

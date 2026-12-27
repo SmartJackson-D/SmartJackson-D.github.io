@@ -5,12 +5,18 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>硬件学习笔记 · 学习树</title>
   <meta name="description" content="沿着实验步骤复习嵌入式硬件。点开主干看实验结果，点开旁枝看当时遇到的问题和解法。">
-  <link rel="stylesheet" href="../styles/hardware.css?v=tree3">
-  <script src="../scripts/hardware.js?v=tree3" defer></script>
+  <link rel="stylesheet" href="../styles/hardware.css?v=book1">
+  <script src="../scripts/hardware.js?v=book1" defer></script>
 </head>
 <body>
   <header id="top">
-    <a class="back" href="../index.html">← 返回主页</a>
+    <div class="book-nav">
+      <a class="back" href="../index.html">← 返回主页</a>
+      <nav aria-label="笔记视图">
+        <a href="hardware_learning.html" aria-current="page">学习时间线</a>
+        <a href="hardware_topics.html">专题知识库</a>
+      </nav>
+    </div>
     <div class="mast">
       <h1>
         <svg viewBox="0 0 42 44" width="42" height="44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
@@ -39,7 +45,88 @@
            p 以 strong 标明这一段的作用。代码用 code 并转义，整行示例可用 p.snippet。所有 id 和 data-alias 唯一，footer 只列一项待做。
            涉及库或可复用实现时，在主干正文与旁枝之间放一个 div.recipe。h4 为“库名 · 功能”，p 交代依赖和插入位置，
            dl 用 dt>code 和 dd 解释调用，figure 内用 figcaption 标注示例类型、pre>code 存放转义后的原始多行代码。
-           写清检查方法和实测边界。速查菜单和复制按钮自动生成，不手动维护索引。 -->
+           写清检查方法和实测边界。速查菜单和复制按钮自动生成，不手动维护索引。
+           在首个 details 前放 nav.topic-links，链接到 hardware_topics.html 中对应专题，并在该专题的 .history 里反向链接本主干。 -->
+      <article id="day-2026-12-27">
+        <header>
+          <time datetime="2026-12-27">2026 年 12 月 27 日</time>
+          <h2>ESP32-S3 · 两页 OLED 的对象与数据</h2>
+          <p>写了两页显示的代码，把网络状态和曲线样本放进结构体。整理时遇到两个问题，分别是屏幕的引脚在哪里传入，以及编译器怎样认出成员的类型。翻页效果还待上板检查。</p>
+        </header>
+        <section id="d20261227-oled">
+          <h3>找到创建 oled 和传入引脚的那一行</h3>
+          <p><strong>起点</strong>之前<a href="#d20261222-i2c">扫描 I²C 地址</a>时显式调用了 Wire.begin。整理两页显示时，文件顶部有两个引脚常量，但看不出在哪一步交给了屏幕。</p>
+          <p><strong>对照代码</strong>先找 <code>oled.begin()</code> 左侧的对象名，再往上找定义。测试片段中，长类名后面紧跟 <code>oled(...)</code>。这一行同时定义对象和传入参数。自己写的文件如果只有常量和头文件，就还缺这一步。</p>
+          <div class="recipe">
+            <h4>U8g2 · 定义对象并传入 SCL 和 SDA</h4>
+            <p><strong>放在哪里</strong>沿用<a href="#d20261222-oled">之前的屏幕和依赖</a>。在文件顶部包含 Arduino.h、Wire.h 和 U8g2lib.h。已有常量或对象只保留一份。</p>
+            <dl>
+              <dt><code>oled(U8G2_R0, U8X8_PIN_NONE, OLED_SCL, OLED_SDA)</code></dt><dd>默认方向，无独立复位脚，最后先传时钟 9，再传数据 8。下面的完整定义要放在使用它的函数之前。</dd>
+              <dt><code>oled.begin()</code></dt><dd>在 setup() 中初始化已经创建的对象。这个硬件 I²C 配置可以通过库启动 Wire。</dd>
+            </dl>
+            <figure>
+              <figcaption>文件顶部 · 从测试片段中单独抽出的对象定义</figcaption>
+              <pre><code>const uint8_t OLED_SDA = 8;
+const uint8_t OLED_SCL = 9;
+
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(
+  U8G2_R0, U8X8_PIN_NONE, OLED_SCL, OLED_SDA
+);</code></pre>
+            </figure>
+            <p><strong>验证顺序</strong>先检查构建能否找到 oled，再单独画出文字，最后接回按键。两页切换是否正常还没有确认。</p>
+          </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#oled">OLED 接线与初始化</a><a href="hardware_topics.html#buttons">GPIO 按键与消抖</a><a href="hardware_topics.html#i2c">I²C 总线与地址扫描</a></nav>
+          <details id="d20261227-pin-names">
+            <summary>引脚变量名是我自己取的，没传参时库怎么知道？</summary>
+            <p><strong>疑问</strong>只写两个常量，看起来就像库会自动找到它们。</p>
+            <p><strong>沿参数追踪</strong>库不会查找变量名。测试片段在创建对象时传了两个值。若完全省略这两个值，就应检查板型默认引脚和先前的总线设置。</p>
+          </details>
+          <details id="d20261227-instance">
+            <summary>我没创建 oled 对象，能直接调用 begin 吗？</summary>
+            <p><strong>先找定义</strong>引入头文件让编译器认识屏幕的类。还要在调用处能看到名为 oled 的对象声明，程序中也要有对应定义。</p>
+            <p><strong>怎样区分</strong>长类名后跟对象名和括号，是这里的对象定义。点号左边是对象，右边才是随后调用的方法。</p>
+          </details>
+        </section>
+        <section id="d20261227-structs">
+          <h3>用 WiFiInfo 一起保存地址和曲线</h3>
+          <p><strong>数据怎么分</strong>两个页面共用一份网络信息。把 60 个采样值、下次写入的位置和有效点数放在 WiFiRSSI 里，再让 WiFiInfo 保存状态、地址和这组曲线数据。</p>
+          <p><strong>遇到的提示</strong>编辑器在 <code>WiFiRSSI rssi;</code> 处提示 <code>'WiFiRSSI' does not name a type</code>。从可见的代码看，类型已经写在成员前面，仍需用首次构建错误查明原因。</p>
+          <div class="recipe">
+            <h4>C++ struct · 嵌套曲线数据</h4>
+            <p><strong>放在哪里</strong>在 Arduino.h 和 WiFi.h 之后、使用类型的函数之前。以下是整理后的局部定义，已有同名定义时替换对应部分。</p>
+            <dl>
+              <dt><code>WiFiRSSI rssi;</code></dt><dd>成员按值存放，成员类型需要先完整定义。</dd>
+              <dt><code>info.rssi.rssi[i]</code></dt><dd>先选中曲线结构体，再从它的数组取一个样本。下标范围为 0 至 59。</dd>
+            </dl>
+            <figure>
+              <figcaption>文件顶部 · 类型定义与对象初始化</figcaption>
+              <pre><code>struct WiFiRSSI {
+  int16_t rssi[60] = {};
+  uint8_t index = 0;
+  uint8_t count = 0;
+};
+
+struct WiFiInfo {
+  bool status = false;
+  IPAddress ip;
+  String mac;
+  WiFiRSSI rssi;
+};
+
+WiFiInfo info{};</code></pre>
+            </figure>
+            <p><strong>检查方法</strong>先单独构建类型定义，再逐段接回显示和采样代码。这里还不能据此认定原工程的报错已消失。</p>
+          </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#ring">环形缓冲区与曲线方向</a><a href="hardware_topics.html#structs">结构体与类型声明</a></nav>
+          <details id="d20261227-type-error">
+            <summary>已经定义了 WiFiRSSI，为什么成员类型还被标红？</summary>
+            <p><strong>已知现象</strong>能看到类型定义和成员处的红线。单看这一处无法判断是构建错误还是编辑器的提示。</p>
+            <p><strong>排查顺序</strong>保存后先看 PlatformIO 构建日志的第一条错误，检查分号、作用域、同名变量和条件编译。构建通过但仍有红线时，再核对编辑器的工程环境与索引。</p>
+          </details>
+        </section>
+        <footer><strong>待做</strong> 构建当前工程，先核对 WiFiRSSI 相关的第一条诊断。</footer>
+      </article>
+
       <article id="day-2026-12-26">
         <header>
           <time datetime="2026-12-26">2026 年 12 月 26 日</time>
@@ -87,6 +174,7 @@
             <p><strong>电脑模拟</strong>初始为 HIGH。第 100 毫秒接地，117 毫秒断开，119 毫秒再接地。第 120 毫秒离新起点只过了 1 毫秒，直到 139 毫秒才报 pressed。保持接地不会重复报告。第 200 毫秒断开并保持，220 毫秒报 released。这组输入用于检查分支，实际接触抖动时长仍未知。</p>
             <a class="doc" href="https://github.com/espressif/arduino-esp32/blob/2.0.17/cores/esp32/esp32-hal-misc.c">millis() 源码对照 · Arduino-ESP32 2.0.17，工程版本待确认 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#buttons">GPIO 按键与消抖</a><a href="hardware_topics.html#timing">millis() 非阻塞定时</a></nav>
           <details id="d20261226-flag">
             <summary>流程图已经画出来了，怎么判断哪里要加 flag？</summary>
             <p><strong>我的困难</strong>复杂一点的程序，我常常先写一部分，遇到问题再改。即使画了流程图，也很难提前想全要定义哪些变量。我想找到下次还能用的判断办法。</p>
@@ -106,6 +194,7 @@
           <p><strong>讨论方案</strong>用 <code>currentPage</code> 记住当前页，初值为 0。屏幕初始化后先画第 0 页。确认按下时执行 <code>currentPage = (currentPage + 1) % 2</code>，页号依次变为 1、0。保持按住没有新的按下事件，松开只更新按键状态。</p>
           <p><strong>分开采样和显示</strong>设想用 <code>refreshOLED()</code> 按页号重画，翻页时直接使用已有数据。<a href="#d20261222-millis">每秒一次的采样</a>在两页都继续。这样停在设备信息页时曲线仍能积累，按一下也不会往数组里多塞一个样本。</p>
           <p><strong>验收设想</strong>从第 0 页按住两秒，应立即切到第 1 页并停住，松开后再按才回到第 0 页。停留十秒再翻回曲线页，检查这段时间的采样是否还在。页号和刷新函数目前只用于说明设计，未确认屏幕效果。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#oled">OLED 接线与初始化</a><a href="hardware_topics.html#buttons">GPIO 按键与消抖</a></nav>
         </section>
         <footer><strong>待做</strong> 把确认按下的事件接到 OLED，先用两个页码验证按住不连翻、松开再按能返回。</footer>
       </article>
@@ -153,6 +242,7 @@ for (int i = 0; i &lt; count; ++i) {
             </figure>
             <p><strong>手推检查</strong>依次输入 −40、−25、−10，从左往右应看到 y 为 38、50、62。只采一个点时没有连线。可对照<a href="#d20261224-ring-draw">从最老点开始的写法</a>。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#drawing">U8g2 文字、图形与曲线</a><a href="hardware_topics.html#ring">环形缓冲区与曲线方向</a></nav>
           <details id="d20261225-count">
             <summary>count 怎么用？写满 60 个以后还要加吗？</summary>
             <p><strong>原来怎么停</strong>我的循环最多读 60 次，遇到数组值为 0 就退出。要换成 <code>count</code>，就得知道它和写入下标分别负责什么。</p>
@@ -216,6 +306,7 @@ else oled.print("ERR");</code></pre>
             <p><strong>怎么检查</strong>在空键上首次启动应每秒重复打印 1，按一次 RESET 后重复打印 2。若之前已保存过次数，比较两次是否相差 1。屏幕从 x = 100 开始用 6 像素宽的字体，只够完整显示 4 位数，计数变长时要把光标左移。</p>
             <a class="doc" href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/preferences.html">Preferences 函数手册 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#variables">变量作用域与 static</a><a href="hardware_topics.html#preferences">Preferences 与 NVS 读写</a></nav>
           <details id="d20261225-nvs">
             <summary>NVS 是什么？Preferences 怎么理解？</summary>
             <p><strong>我先遇到的两个名字</strong>在分区表里看到 NVS，写代码时却要包含 Preferences.h。我想知道这两个名字各自指什么。</p>
@@ -276,6 +367,7 @@ void loop() {
             <p><strong>怎么检查</strong>断开、接地、再断开，每种状态保持一秒，预期依次看到一组 1、一组 0、一组 1。<code>delay(200)</code> 让当前任务暂停 200 毫秒，返回 void，只为读清输出。短按可能落在两次采样之间，下一步去掉这段等待。</p>
             <a class="doc" href="https://github.com/espressif/arduino-esp32/blob/2.0.17/cores/esp32/esp32-hal-gpio.h">GPIO 接口与常量 · Arduino-ESP32 2.0.17 源码对照，工程版本待确认 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#buttons">GPIO 按键与消抖</a></nav>
           <details id="d20261225-jumper">
             <summary>没有按钮，杜邦线用公公、公母还是母母？还需要电阻吗？</summary>
             <p><strong>手头的条件</strong>我想先用面包板和线模拟一个开关。需要弄清线的两端怎么选，以及松开后靠什么让引脚有确定的读数。</p>
@@ -321,6 +413,7 @@ void loop() {
             </figure>
             <p><strong>按序列验证</strong>输入依次为 1、1、0、0、0、1 时，预期只在第 3 次报 pressed、第 6 次报 released。保持接地时不重复打印。若接触瞬间实际读到 1、0、1、0，程序会识别出三次变化，这正是还要考虑消抖的原因。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#buttons">GPIO 按键与消抖</a><a href="hardware_topics.html#timing">millis() 非阻塞定时</a></nav>
           <details id="d20261225-first-refresh">
             <summary>currentTimeLoop 初值就是 0，能省掉首次刷新的标志吗？</summary>
             <p><strong>我当时的写法</strong>按当时思路整理的条件是 <code>currentTimeLoop == 0 || currentTimeLoop - lastTimeLoop &gt;= 1000</code>。我没有在 setup() 里给 currentTimeLoop 赋计时值。第一次进入 loop() 时它仍为 0，所以想用这个条件先执行一次，少维护一个标志。</p>
@@ -333,6 +426,7 @@ void loop() {
           <p><strong>已有的理解</strong>我知道硬件上可以用滤波减小快速跳变，软件上可以延时后再读一次。监控器还要刷屏和处理网络，所以我想把等待改成<a href="#d20261222-millis">用 millis() 比较时间差</a>，中间让循环继续运行。</p>
           <p><strong>我的方案</strong>第一次发现电平改变时记下 startTime。等待期间继续采样，先保留原来的稳定电平。等 <code>currentTime - startTime &gt;= 20UL</code> 时再看当前读数，和原稳定值不同才更新并报告一次。两个时间值都用 unsigned long，单位为毫秒。</p>
           <p><strong>还没验证的假设</strong>这个方案假定接触能在 20 毫秒内稳定。20 毫秒是讨论时选的复查间隔，没有测过这根线的抖动时长，也还没有上板验证消抖逻辑。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#buttons">GPIO 按键与消抖</a></nav>
           <details id="d20261225-debounce-clock">
             <summary>消抖要频繁重新计时吗？从第一次变化起等 20 毫秒再看行不行？</summary>
             <p><strong>我想省掉的操作</strong>第一次变化已经有了起点，我想让时间继续走，到点再把当时的读数交给稳定状态。每轮都检查是否到点，并不要求每轮都重写开始时间。</p>
@@ -352,6 +446,7 @@ void loop() {
           <h3>从家电联动退回到先收温度</h3>
           <p><strong>接着昨晚的设想</strong>加湿器要按湿度开关，空调要在温度低时启动。我先沿着手机已经能控制家电这条线，想弄清楚 ESP32 能接手哪一步。</p>
           <p><strong>讨论后的取舍</strong>读取温度、判断是否开启、发送设备能识别的命令，三件事可以分开验证。控制端连用什么协议都还没确定，所以先暂停家电联动，把目标缩到接收温湿度。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#ble">BLE 温湿度广播</a></nav>
           <details id="d20261224-control-protocol">
             <summary>加湿器只能用厂商应用操作，硬件还能通过局域网或蓝牙控制吗？</summary>
             <p><strong>我的疑问</strong>如果所有操作都得在应用里点，单片机算出了开关状态又该往哪里发？我后来倾向于选有公开控制协议的设备。</p>
@@ -374,6 +469,7 @@ void loop() {
           <p><strong>讨论方案</strong>保留温湿度计原厂固件，在现有 Arduino 工程中用 <code>NimBLE-Arduino</code> 扫描。查看广播的服务数据，先把带有 <code>0xFE95</code> 的帧列为小米 MiBeacon 候选。这个标记本身不能确定是哪一台传感器。</p>
           <p><strong>怎样判断成功</strong>先核对产品类型和广播格式，再按版本处理数据。若温湿度字段受加密保护，还需要对应设备的授权配置。等能读出数值后，对照温湿度计屏幕看几次变化，注意广播和屏幕可能在不同时刻刷新。</p>
           <p><strong>实际进度</strong>还没有这台设备的扫描结果。具体广播版本、字段格式和能否离线读数都待确认。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#ble">BLE 温湿度广播</a></nav>
           <details id="d20261224-ble-web">
             <summary>既然有网页能控制米家，能不能借它读温度？</summary>
             <p><strong>线索</strong>我看到过用网页控制米家设备的说法，随后把注意力转到开源项目如何解码数据。</p>
@@ -413,6 +509,7 @@ if (dataCount &lt; 60) ++dataCount;</code></pre>
             </figure>
             <p><strong>模拟检查</strong>写入 59、60、61 次后，下一格下标依次为 59、0、1，有效点数分别是 59、60、60。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#ring">环形缓冲区与曲线方向</a></nav>
           <details id="d20261224-ring-mod">
             <summary>用循环让下标加一，到头归零，换成取余该怎么写？</summary>
             <p><strong>最初的想法</strong>我想到在 <code>while</code> 里反复取当前下标，每次加一，再用 <code>if</code> 判断是否该回到零。以 5 个位置为例，加到 5 就归零，这样能走完 0 到 4。</p>
@@ -454,6 +551,7 @@ for (int x = dataCount; x &gt; 0; --x) {
             </figure>
             <p><strong>跟另一种读法对照</strong>点数为 0 时不进循环。只有一个点时画在 x = 1。与<a href="#d20261225-ring">从最新点开始的版本</a>方向相同，两种读法任选一种即可。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#drawing">U8g2 文字、图形与曲线</a><a href="hardware_topics.html#ring">环形缓冲区与曲线方向</a></nav>
           <details id="d20261224-ring-check">
             <summary>写完才发现这么多逻辑漏洞，怎么在写的时候自己查出来？</summary>
             <p><strong>这次的困惑</strong>写入只有两行，到了读取、绘图和连线，好几处条件都出了问题。我想知道怎样在写代码时就把这些问题找出来。</p>
@@ -494,6 +592,7 @@ oled.sendBuffer();</code></pre>
             <p><strong>预期画面</strong>屏幕中间出现一个向右的小箭头。若左右颠倒，先核对每个字节的位序。这个例子只检查显示，未涉及传图或梯度提取。</p>
             <a class="doc" href="https://github.com/olikraus/u8g2/wiki/u8g2reference#drawxbm">drawXBM 位图格式 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#drawing">U8g2 文字、图形与曲线</a><a href="hardware_topics.html#flash">内存、Flash 分区与 OTA</a></nav>
           <details id="d20261223-gradient">
             <summary>给图片求梯度，只显示轮廓可行吗？</summary>
             <p><strong>我的出发点</strong>我想把图片中物体的边界留下来。黑白屏只有亮和灭两种状态，关键是决定哪些点该亮。</p>
@@ -533,6 +632,7 @@ Serial.println(uxTaskGetNumberOfTasks());</code></pre>
             <p><strong>怎样对照</strong>在两个函数里各打印一次名字，检查是否都由 loopTask 调用。任务数随系统状态变化，不用预设固定值。</p>
             <a class="doc" href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/freertos_idf.html">FreeRTOS 任务接口 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#rtos">FreeRTOS 与 loopTask</a></nav>
           <details id="d20261223-capacity">
             <summary>ESP32-S3 的性能跑得动 FreeRTOS 吗？</summary>
             <p><strong>我担心的地方</strong>在现有应用上再加一套系统，会不会让小板子忙不过来？</p>
@@ -550,6 +650,7 @@ Serial.println(uxTaskGetNumberOfTasks());</code></pre>
           <p><strong>我想做的成品</strong>把开发板、屏幕和摇杆固定在一块底板上，再装进 3D 打印外壳。我关心电路图、元件清单和外壳模型怎样配合，尤其是小贴片能不能自己焊。</p>
           <p><strong>讨论中的第一版</strong>保留现成的开发板和显示模块，用底板走线替换杜邦线，用排母让模块可以拔插。这样先处理连接和固定问题，暂时不用把开发板上的供电和下载电路重新做一遍。</p>
           <p><strong>如何验收</strong>方案还没打样。装配时要同时检查排针能否对齐、屏幕有没有被边框挡住、插头能否插到底，以及摇杆推到极限时会不会碰到外壳。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#pcb">PCB、焊接与外壳尺寸</a></nav>
           <details id="d20261223-bom">
             <summary>原理图、BOM 和 3D 打印外壳怎么配合？</summary>
             <p><strong>从同一个排母看</strong>原理图说明各个引脚接到哪里，BOM 记录位号、型号、数量和封装。PCB 封装的孔距、排距要和实物相符，外壳则要按插好开发板后的总高度留空间。</p>
@@ -571,6 +672,7 @@ Serial.println(uxTaskGetNumberOfTasks());</code></pre>
           <h3>给监控器加一个温湿度数据源</h3>
           <p><strong>晚上的新问题</strong>之前画曲线用的是开发板自己测到的 Wi-Fi 信号强度。换成米家温湿度计 3，读数来自另一台设备，得先弄清楚谁能收到它发出的数据。</p>
           <p><strong>方案分两步</strong>先让 ESP32-S3 接收低功耗蓝牙（BLE）广播，尝试把温湿度显示到 OLED 上。等读数能稳定更新，再考虑按湿度控制加湿器。当天只确定了学习顺序，还没收到实物广播。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#ble">BLE 温湿度广播</a></nav>
           <details id="d20261223-ble-router">
             <summary>温湿度计用蓝牙吗？能直接接到 OpenWrt 路由器上吗？</summary>
             <p><strong>最初的思路</strong>路由器一直开着，我想先确认它有没有蓝牙网关功能，能不能直接用它收温度。</p>
@@ -610,6 +712,7 @@ Serial.println("Hello, ESP32!");</code></pre>
             </figure>
             <p><strong>重启检查</strong>在监视器打开时按一次 RESET。把启动日志和自己打印的 Hello 分开看，后者应只出现一次。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#serial">串口调试与格式化输出</a></nav>
           <details id="d20261222-reset">
             <summary>按着 RESET，为什么电脑上的串口还在？</summary>
             <p><strong>我的理解</strong>我按的是主控的复位键。电脑看到的串口来自另一颗转接芯片，所以主控停下来时，电脑仍能认出串口。</p>
@@ -633,6 +736,7 @@ Serial.println("Hello, ESP32!");</code></pre>
           <p><strong>要解决的问题</strong>板上写着 N16R8，通用板配置又写着 8 MB。我需要分清运行时能用多少内存、固件能有多大，以及中文字库和历史数据放在哪里。</p>
           <p><strong>我怎么核对</strong>N16R8 对应 16 MiB Flash 和 8 MiB PSRAM。我打开两张 16 MiB 的 CSV，对照每一行的名称、起点和长度，比较 app0、app1 和文件分区。</p>
           <p><strong>读表结果</strong>SPIFFS 那张表给两个应用分区各分了 6.25 MiB，文件分区有 3.375 MiB。FAT 那张表给两个应用分区各分了 3 MiB，文件分区有 9.875 MiB。分区数相同，分给程序和文件的容量差很多。</p>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#preferences">Preferences 与 NVS 读写</a><a href="hardware_topics.html#flash">内存、Flash 分区与 OTA</a></nav>
           <details id="d20261222-ram">
             <summary>PSRAM、RAM 和 Flash，计时数据该放在哪儿？</summary>
             <p><strong>我的判断</strong>每秒加一的本次计时放在 RAM。做累计开机时长时，我还得知道以前一共开了多久，所以要在 Flash 留下一份总数。</p>
@@ -689,6 +793,7 @@ lib_deps =
             </figure>
             <p><strong>检查方法</strong>构建时检查依赖列表中能否找到 U8g2，再看串口是否能清楚输出 Hello。切换分区表前先核对已有数据的位置。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#pio">PlatformIO 工程配置与烧录</a><a href="hardware_topics.html#flash">内存、Flash 分区与 OTA</a></nav>
           <details id="d20261222-maxsize">
             <summary>已经设置 16 MB，还要填 maximum_size 吗？</summary>
             <p><strong>我卡在这里</strong>既然已经告诉工程 Flash 有 16 MB，为什么还有 <code>board_upload.maximum_size</code>？我曾把两个选项都填成整片容量。</p>
@@ -733,6 +838,7 @@ delay(1000);</code></pre>
             </figure>
             <p><strong>对比重启</strong>按 RESET 后重新从 1 开始。如果重启后还要保留次数，查看<a href="#d20261225-preferences">Preferences 启动计数</a>。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#variables">变量作用域与 static</a><a href="hardware_topics.html#serial">串口调试与格式化输出</a></nav>
           <details id="d20261222-scope">
             <summary>全局变量和 static 局部变量，我该选哪个？</summary>
             <p><strong>我的判断</strong>如果测速函数和屏幕函数都要读取同一个值，我倾向于全局变量，两个地方都能访问。单看是否记得上一轮的值，两种方法确实很像。</p>
@@ -794,6 +900,7 @@ void loop() {
             <p><strong>检查分支</strong>连上后，地址只输出一次，RSSI 继续变化。关掉热点后不应再输出旧信号。需要自己控制重试时，查看<a href="#d20261222-millis">两个独立计时器</a>。</p>
             <a class="doc" href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html">Wi-Fi 接口说明 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#wifi">Wi-Fi 连接与状态</a></nav>
           <details id="d20261222-router">
             <summary>用能查看后台的 2.4 GHz 路由器，数据更好验证吗？</summary>
             <p><strong>我的判断</strong>我能进其中一台路由器的后台，看到它分配的地址和信号，因此想用它对照串口，确认自己读到的值是否可信。</p>
@@ -865,6 +972,7 @@ if (online) {
             </figure>
             <p><strong>用日志对表</strong>持续断网时，约每秒一条 Offline，每五秒一条 Retry。在线时不断更新重试起点，这样刚掉线就不会立刻重试。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#wifi">Wi-Fi 连接与状态</a><a href="hardware_topics.html#timing">millis() 非阻塞定时</a></nav>
           <details id="d20261222-delay">
             <summary>delay 会阻塞，非得用硬件定时器吗？</summary>
             <p><strong>我的想法</strong>我知道延时期间不能接着执行后面的代码，所以想用定时器来同时做别的事。</p>
@@ -910,6 +1018,7 @@ Serial.println(status);</code></pre>
             <p><strong>别混淆两个数</strong>这里打印 0 表示通信成功。<a href="#d20261222-scanner">扫描函数</a>找到这块屏时返回的是地址 0x3C，按十进制输出才是 60。</p>
             <a class="doc" href="https://docs.espressif.com/projects/arduino-esp32/en/latest/api/i2c.html">Wire 主机接口 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#i2c">I²C 总线与地址扫描</a></nav>
           <details id="d20261222-ack">
             <summary>以前手写 I²C，现在用 Wire，底层发生了什么？</summary>
             <p><strong>我的疑问</strong>以前要自己控制 SDA 和 SCL 的时序。现在已经能发出探测请求了，没接设备时没有应答也符合预期。我还想弄明白库在底层做了什么。</p>
@@ -969,6 +1078,7 @@ else Serial.println("No device");</code></pre>
             </figure>
             <p><strong>缩小范围</strong>单独接这块屏时可用 <code>findI2CAddress(0x3C, 0x3D)</code> 对照。多台设备同时接入时，第一个应答未必来自屏幕。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#i2c">I²C 总线与地址扫描</a></nav>
           <details id="d20261222-width">
             <summary>uint8_t 和 uint16_t 分别能放多大的地址？</summary>
             <p><strong>我在选类型</strong>声明 address 时，我只知道地址写成十六进制，不确定该用 8 位还是 16 位。</p>
@@ -1034,6 +1144,7 @@ void loop() {}</code></pre>
             <p><strong>如果没有画面</strong>先用 <a href="#d20261222-scanner">Wire 扫描函数</a>查地址。这块屏在 0x3C 应答。只有需要显式设置时才在 <code>oled.begin()</code> 之前调用 <code>oled.setI2CAddress(0x3C &lt;&lt; 1);</code>，Wire 扫描仍用七位地址。</p>
             <a class="doc" href="https://github.com/olikraus/u8g2/wiki/u8g2setupcpp">查屏幕型号和构造器 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#oled">OLED 接线与初始化</a><a href="hardware_topics.html#i2c">I²C 总线与地址扫描</a></nav>
           <details id="d20261222-library">
             <summary>装了库，为什么还要在 ini 里配？为什么选 U8g2？</summary>
             <p><strong>我的困惑</strong>我已经安装了库，还不清楚写进工程配置有什么作用，也不知道画矩形为什么要依赖这个库。</p>
@@ -1090,6 +1201,7 @@ oled.sendBuffer();</code></pre>
             </figure>
             <p><strong>看第二帧</strong>如果地址只在第一帧出现，先检查是否把绘制 IP 也放进了只运行一次的串口分支。</p>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#oled">OLED 接线与初始化</a><a href="hardware_topics.html#drawing">U8g2 文字、图形与曲线</a><a href="hardware_topics.html#wifi">Wi-Fi 连接与状态</a><a href="hardware_topics.html#serial">串口调试与格式化输出</a></nav>
           <details id="d20261222-cursor">
             <summary>OLED 有 println 吗？换行后光标会去哪儿？</summary>
             <p><strong>我的想法</strong>我习惯在串口里用 <code>println()</code> 换行，想在 OLED 上也写完第一行就自动移到第二行。</p>
@@ -1146,6 +1258,7 @@ for (int i = 0; i &lt; count; ++i) {
             <p><strong>检查方向</strong>从数组末尾往前搬，才不会覆盖下一步还要读的旧数据。这里每点占一列。对照<a href="#d20261225-ring">环形版</a>看怎样省去搬移并铺满画框。</p>
             <a class="doc" href="https://github.com/olikraus/u8g2/wiki/u8g2reference#drawline">U8g2 绘图函数 ↗</a>
           </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#drawing">U8g2 文字、图形与曲线</a><a href="hardware_topics.html#ring">环形缓冲区与曲线方向</a></nav>
           <details id="d20261222-map">
             <summary>−90 和 −10，哪一个应该画在上面？</summary>
             <p><strong>我最初的判断</strong>我知道屏幕越靠上，y 值越小，所以把我认为最强的 −90 放在上面，把 −10 放在下面。坐标方向想对了，问题出在两个负数的强弱关系。</p>
