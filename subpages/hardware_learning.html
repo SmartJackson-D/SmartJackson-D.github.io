@@ -50,8 +50,8 @@
       <article id="day-2026-12-27">
         <header>
           <time datetime="2026-12-27">2026 年 12 月 27 日</time>
-          <h2>ESP32-S3 · 两页 OLED 翻页与分文件调试</h2>
-          <p>把网络状态和曲线装进结构体，排查重复连接请求，完成 OLED 翻页。按功能拆分后，按键和 Wi-Fi 模块分别测试通过。拆到显示模块时遇到 oled 重复定义，开始区分编译和链接。</p>
+          <h2>ESP32-S3 · OLED 翻页、分文件调试与 HTTP 请求</h2>
+          <p>把网络状态和曲线装进结构体，排查重复连接请求，完成 OLED 翻页。按功能拆分后，按键和 Wi-Fi 模块分别测试通过。排查 oled 重复定义后完成三模块拆分。晚间从网关根路径手动跟到 LuCI，先后收到 302 和 403。</p>
         </header>
         <section id="d20261227-oled">
           <h3>找到创建 oled 和传入引脚的那一行</h3>
@@ -388,7 +388,7 @@ WiFiInfo manageWifiInfo() {
           <h3>拆 OLED 时，Display.h 里只写一次的 oled 为什么会重复定义</h3>
           <p><strong>新问题</strong>开始拆显示时，SDA、SCL 原来在 main.cpp，刷新还要读当前页。把 <code>oled</code> 对象定义放进 Display.h 后，构建出现 <code>multiple definition</code>。我在头文件里只写了一次，却得到了多份定义。</p>
           <p><strong>顺着文件看</strong>main.cpp 和 Display.cpp 各自包含 Display.h。两份源文件分别预处理，各自得到一条普通全局对象定义。两个目标文件都提供 oled，链接时才碰到一起。原来 setup 中还有初始化调用，调用方法本身不会再定义对象。</p>
-          <p><strong>整理方案</strong>把两个引脚、对象和绘图函数一起移进 Display.cpp。main.cpp 负责更新页号并传给刷新函数。下面用页码替代原绘图，先隔离链接问题，尚未确认拆分后的 OLED 复测结果。</p>
+          <p><strong>整理方案</strong>把两个引脚、对象和绘图函数一起移进 Display.cpp。main.cpp 负责更新页号并传给刷新函数。下面用页码替代原绘图，先隔离链接问题，晚些时候确认三个模块已拆完，最终对象位置和拆分后的 OLED 复测结果未单独确认。</p>
           <div class="recipe">
             <h4>U8g2 · Display.cpp 独占屏幕对象，按参数刷新</h4>
             <p><strong>使用位置</strong>src/display 与 wifi 同级。Wire 随 Arduino-ESP32 提供，lib_deps 加入 olikraus/U8g2。main.cpp 包含 <code>#include "display/Display.h"</code>，setup 只调用一次 initOLED()，loop 接<a href="#d20261227-switch">翻页片段</a>。删去旧对象定义，完整绘图移回时让两个页面函数也在这个源文件内使用 oled。</p>
@@ -495,7 +495,101 @@ uint8_t currentPage = 0;</code></pre>
             <p><strong>看展开后的内容</strong>同一份声明可以让多个文件分别认识一个函数。符合规则的相同类型定义也可以放进头文件。普通外部对象的定义会让每个目标文件都提供实体。把它放到一个源文件，不能靠 once 跨文件合并。</p>
           </details>
         </section>
-        <footer><strong>待做</strong> 把 oled 的唯一定义移到 Display.cpp，重新构建，检查重复定义错误是否消失。</footer>
+        <section id="d20261227-http-get">
+          <h3>从网关根路径跟到 LuCI，分清 1、302 和 403</h3>
+          <p><strong>起点</strong>完成按键、Wi-Fi 和显示三个模块的拆分后，开始让 ESP32 主动请求路由器。沿用<a href="#d20261222-wifi">已有的联网判断</a>，先单独观察一次访问经过哪些步骤，避免每秒刷新 OLED 时又发一遍请求。</p>
+          <p><strong>第一次请求</strong>先用 <code>IPAddress ip = WiFi.gatewayIP();</code> 取网关，再写 <code>String url = "http://" + ip.toString() + "/";</code>。末尾的斜杠表示根路径。串口先看到 <code>begin()</code> 返回 1，接着 <code>GET()</code> 返回 302。前一个数是布尔真值，后一个数才是路由器的响应。</p>
+          <p><strong>手动跟随</strong>302 提示换一个地址继续访问。用 <code>getLocation()</code> 查到目标，协议仍为 HTTP，路径从 <code>/</code> 变成 <code>/cgi-bin/luci/</code>。向这个入口再发一次 GET，收到 403。两次请求分别有响应，手动跳转已经走通。</p>
+          <p><strong>停在哪一步</strong>结合 LuCI 的登录要求，接下来要研究怎样提交登录表单。403 只能说明服务器拒绝了这次访问，单凭这个数无法确定拒绝原因。当晚没有完成登录，也没有开始解析 JSON。</p>
+          <div class="recipe">
+            <h4>HTTPClient · 连接 Wi-Fi 后只请求一次并检查 302 跳转</h4>
+            <p><strong>放置与依赖</strong>PlatformIO 选用 Arduino-ESP32，WiFi 和 HTTPClient 随框架提供，无需另加 lib_deps。保留原工程 setup() 的 <code>Serial.begin(115200)</code> 和联网初始化。以下函数放在 loop() 前，两个局部 HTTPClient 对象分别处理两次 GET。</p>
+            <dl>
+              <dt><code>WiFi.status() == WL_CONNECTED</code></dt>
+              <dd>无参数，返回的连接状态与已连接常量比较。放在每轮检查的开头，未连上时保留尝试机会。</dd>
+              <dt><code>IPAddress ip = WiFi.gatewayIP()</code></dt>
+              <dd>无参数，取当前 Wi-Fi 接口的默认网关。先确认目标路由器就是网关。全零地址表示这里还没有可用目标。</dd>
+              <dt><code>String host = ip.toString()</code></dt>
+              <dd>无参数，返回地址字符串。前面拼协议，后面拼路径。保留不带末尾斜杠的 origin，便于复用。</dd>
+              <dt><code>bool ready = http.begin(url)</code></dt>
+              <dd>传一个含协议、主机和路径的 String，配置这次请求。返回 false 就停下。true 只说明初始化成功。</dd>
+              <dt><code>int status = http.GET()</code></dt>
+              <dd>无参数，发出请求并等待响应。正值是 HTTP 状态码，负值是客户端错误。用有符号 int 接收，以 %d 输出。调用期间可能暂停刷屏。</dd>
+              <dt><code>String location = http.getLocation()</code></dt>
+              <dd>GET 后无参读取 Location。参考版本返回 const String &amp;，用 String 接住一份副本，在 end 前保存。空值时停止跟随。</dd>
+              <dt><code>String body = http.getString()</code></dt>
+              <dd>仅作对照。需要正文时，在 GET 后、end 前无参读取，整个正文占用内存。只查跳转目标时省略。</dd>
+              <dt><code>http.end()</code></dt>
+              <dd>无参数，返回 void。读完所需字段就结束这次请求并清理资源，第二次请求也要收尾。</dd>
+            </dl>
+            <figure>
+              <figcaption>文件顶部与全局函数 · 仅对已确认的 LuCI 入口跟随一次，整理改写</figcaption>
+              <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;WiFi.h&gt;
+#include &lt;HTTPClient.h&gt;
+
+void checkGatewayOnce() {
+    static bool attempted = false;
+    if (attempted || WiFi.status() != WL_CONNECTED) return;
+    IPAddress ip = WiFi.gatewayIP();
+    if (ip == IPAddress(0, 0, 0, 0)) return;
+    attempted = true;
+
+    String origin = "http://" + ip.toString();
+    String url = origin + "/";
+    HTTPClient http;
+    bool ready = http.begin(url);
+    Serial.printf("begin=%d\n", int(ready));
+    if (!ready) return;
+
+    int first = http.GET();
+    Serial.printf("root=%d\n", first);
+    String location = http.getLocation();
+    http.end();
+    if (first != 302) return;
+
+    String path = "/cgi-bin/luci/";
+    String target = origin + path;
+    if (location != path &amp;&amp; location != target) {
+        Serial.println("Location missing or unexpected");
+        return;
+    }
+
+    HTTPClient next;
+    if (!next.begin(target)) {
+        Serial.println("second begin failed");
+        return;
+    }
+    int second = next.GET();
+    Serial.printf("LuCI=%d\n", second);
+    next.end();
+}</code></pre>
+            </figure>
+            <figure>
+              <figcaption>原工程 loop() 内插入 · 放在 Wi-Fi 状态更新之后，定时刷屏判断之外</figcaption>
+              <pre><code>checkGatewayOnce();</code></pre>
+            </figure>
+            <p><strong>检查</strong>重启后等联网，串口应只出现一组输出。对照当晚的顺序 <code>begin=1</code>、<code>root=302</code>、<code>LuCI=403</code>，其他配置的路由器可能不同。整理版用 static 标记每次启动只尝试一轮，失败也不自动重试，只允许固定的同源入口。这些保护逻辑未另行上板。</p>
+            <p><strong>接口依据</strong>对照 Arduino-ESP32 2.0.17 的 <a href="https://github.com/espressif/arduino-esp32/blob/2.0.17/libraries/HTTPClient/src/HTTPClient.h">HTTPClient.h</a> 和 <a href="https://github.com/espressif/arduino-esp32/blob/2.0.17/libraries/HTTPClient/src/HTTPClient.cpp">HTTPClient.cpp</a>，实验所用框架小版本未确认。</p>
+          </div>
+          <nav class="topic-links" aria-label="相关专题"><a href="hardware_topics.html#http-client">HTTPClient 与重定向</a><a href="hardware_topics.html#wifi">Wi-Fi 连接</a></nav>
+          <details id="d20261227-http-once">
+            <summary>只想看一次请求结果，怎样避免每秒访问路由器？</summary>
+            <p><strong>实验要求</strong>屏幕需要定时刷新，HTTP 调试只要一组结果。可以在 setup() 中做一次，也可以等 Wi-Fi 成功后再做。</p>
+            <p><strong>放置依据</strong>如果 setup() 只发起连接，执行到下一行时可能还没有网关。整理版让 loop() 继续检查，等拿到网关后再置位。标记只拦住这个函数，不影响其他模块继续运行。</p>
+          </details>
+          <details id="d20261227-http-location">
+            <summary>为什么用 getLocation()，不能从返回的正文里找 Location 吗？</summary>
+            <p><strong>当时的疑问</strong>已经拿到服务器返回的内容，想知道跳转地址为什么还要单独取。</p>
+            <p><strong>分开看</strong>状态行给出 302，响应头里的 Location 指向下一处，空行之后才是正文。即使正文为空，响应头也可以给出地址。这次直接读响应头就找到了 LuCI 入口，无需搜索 HTML。</p>
+          </details>
+          <details id="d20261227-http-login">
+            <summary>已经跟到登录入口，能不能直接在 ESP32 上学登录？</summary>
+            <p><strong>当时的选择</strong>浏览器里反复查请求的步骤太多，想回到板子上，先把登录这一步单独做明白。</p>
+            <p><strong>讨论进度</strong>GET 用于取页面，提交表单还要确认 POST 的目标、字段和编码。当时只讨论到提交方式，Cookie 和会话留到后面。取得登录页不能证明已经登录。</p>
+          </details>
+        </section>
+        <footer><strong>待做</strong> 在 ESP32 上用测试表单发送一次 POST，检查返回的状态码。</footer>
       </article>
 
       <article id="day-2026-12-26">

@@ -139,7 +139,7 @@ if (buttonPressed() &amp;&amp; info.status) {
 }
 if (refresh) reflashOLED(info, currentPage);</code></pre>
             </figure>
-          <p>每秒调用无参的 manageWifiInfo() 得到 WiFiInfo。每轮读取一次布尔按下事件，在线时切页。reflashOLED 先收只读快照引用再收页号，返回 void。两件事同一轮发生只发送一帧。原先翻页成功，拆分后需重新构建并检查页码。</p>
+          <p>每秒调用无参的 manageWifiInfo() 得到 WiFiInfo。每轮读取一次布尔按下事件，在线时切页。reflashOLED 先收只读快照引用再收页号，返回 void。两件事同一轮发生只发送一帧。原先翻页成功，三个模块已拆分。拆分后翻页的复测结果未单独确认，可用同一组按键操作检查页码。</p>
         </section>
         <section id="oled-faq">
           <h3>常见问题</h3>
@@ -477,7 +477,7 @@ if (latestRSSI(info, sample)) {
         </nav>
       </article>
 
-      <article id="wifi" class="recipe" data-group="网络通信" data-keys="WiFi.h · status() · RSSI() · setAutoReconnect · reconnect · sta is connecting · WiFiManager">
+      <article id="wifi" class="recipe" data-group="网络通信" data-keys="WiFi.h · gatewayIP() · status() · RSSI() · setAutoReconnect · reconnect · sta is connecting · WiFiManager">
         <header>
           <h2>Wi-Fi 连接与状态</h2>
           <p>每次连上时打印一次地址，在线期间持续读取信号强度。</p>
@@ -522,6 +522,7 @@ wasOnline = online;</code></pre>
         </section>
         <section id="wifi-3">
           <h3>断网后怎样复查</h3>
+          <p>在线时调用无参的 <code>WiFi.gatewayIP()</code> 取得 IPAddress 类型的默认网关，调用 <code>toString()</code> 转成地址字符串。要检查网关服务，参见<a href="#http-client">HTTPClient 请求顺序</a>。</p>
           <p>关掉再打开热点时，串口曾依次读到 3、6、3。代码用枚举名判断，数字仅用于对照这次记录。恢复连接后还要单独检查外网是否可用。</p>
           <dl>
             <dt><code>WiFi.getAutoReconnect()</code></dt><dd>返回布尔值。为真时框架启用了自动重连。</dd>
@@ -563,6 +564,7 @@ void loop() {
         </section>
         <nav class="connections" aria-label="关联知识">
           <h3>关联知识</h3>
+          <a href="#http-client">HTTPClient 请求与手动重定向</a>
           <a href="#modules">C++ 分文件与链接</a>
           <a href="#timing">millis() 非阻塞定时</a>
           <a href="#serial">串口调试与格式化输出</a>
@@ -570,11 +572,116 @@ void loop() {
         </nav>
         <nav class="history" aria-label="学习记录">
           <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-http-get"><time datetime="2026-12-27">12.27</time> 取默认网关并发起一次 GET</a>
           <a href="hardware_learning.html#d20261227-wifi-module"><time datetime="2026-12-27">12.27</time> 拆 Wi-Fi 模块，让显示代码也能看懂 WiFiInfo</a>
           <a href="hardware_learning.html#d20261227-reconnect"><time datetime="2026-12-27">12.27</time> 从每秒报错追到离线分支里的重连请求</a>
           <a href="hardware_learning.html#d20261222-wifi"><time datetime="2026-12-22">12.22</time> 连接并观察 Wi-Fi</a>
           <a href="hardware_learning.html#d20261222-display"><time datetime="2026-12-22">12.22</time> 把网络数据排到屏幕上</a>
           <a href="hardware_learning.html#d20261222-millis"><time datetime="2026-12-22">12.22</time> 定时刷新与断线重连</a>
+        </nav>
+      </article>
+
+      <article id="http-client" class="recipe" data-group="网络通信" data-keys="HTTPClient.h · WiFi.gatewayIP · IPAddress · toString · begin · GET · getLocation · getString · end · HTTP · 302 · 403 · Location · 重定向 · OpenWrt · LuCI">
+        <header>
+          <h2>HTTPClient 请求与手动重定向</h2>
+          <p>从 ESP32 的默认网关发起一次 GET，按初始化结果、状态码和响应头判断访问停在哪一步。</p>
+        </header>
+        <section id="http-client-flow">
+          <h3>先分清目标地址与响应的三个部分</h3>
+          <p>默认网关是当前网络的下一跳。只有确认它提供目标管理页面时，才用它拼 URL。这里的目标是自有路由器，使用 HTTP 默认端口，示例只读页面，不提交凭据。</p>
+          <p>先请求根路径 <code>/</code>。响应的状态行给出状态码，响应头可能有 <code>Location</code>，正文则可能是网页或空内容。302 表示临时重定向，读取目标后还需要另发请求。403 表示该次访问被拒绝。</p>
+          <p>手动检查时保留关闭自动跟随的默认设置。这里只接受 <code>/cgi-bin/luci/</code> 或当前协议、网关和该路径组成的完整地址。其他值停止检查，避免重复跳转或访问意外主机。</p>
+        </section>
+        <section id="http-client-api">
+          <h3>WiFi 与 HTTPClient 接口顺序</h3>
+          <p>PlatformIO 的 Arduino-ESP32 框架自带这两个库，不需要新增 lib_deps。下面按 Arduino-ESP32 2.0.17 的 <a href="https://github.com/espressif/arduino-esp32/blob/2.0.17/libraries/HTTPClient/src/HTTPClient.h">HTTPClient.h</a> 和 <a href="https://github.com/espressif/arduino-esp32/blob/2.0.17/libraries/HTTPClient/src/HTTPClient.cpp">HTTPClient.cpp</a> 核对接口，使用单参数 begin 重载。</p>
+          <dl>
+          <dt><code>WiFi.status() == WL_CONNECTED</code></dt>
+          <dd>无参数，返回的连接状态与已连接常量比较。放在每轮检查的开头，未连上时保留尝试机会。</dd>
+          <dt><code>IPAddress ip = WiFi.gatewayIP()</code></dt>
+          <dd>无参数，取当前 Wi-Fi 接口的默认网关。先确认目标路由器就是网关。全零地址表示这里还没有可用目标。</dd>
+          <dt><code>String host = ip.toString()</code></dt>
+          <dd>无参数，返回地址字符串。前面拼协议，后面拼路径。保留不带末尾斜杠的 origin，便于复用。</dd>
+          <dt><code>bool ready = http.begin(url)</code></dt>
+          <dd>传一个含协议、主机和路径的 String，配置这次请求。返回 false 就停下。true 只说明初始化成功。</dd>
+          <dt><code>int status = http.GET()</code></dt>
+          <dd>无参数，发出请求并等待响应。正值是 HTTP 状态码，负值是客户端错误。用有符号 int 接收，以 %d 输出。调用期间可能暂停刷屏。</dd>
+          <dt><code>String location = http.getLocation()</code></dt>
+          <dd>GET 后无参读取 Location。参考版本返回 const String &amp;，用 String 接住一份副本，在 end 前保存。空值时停止跟随。</dd>
+          <dt><code>String body = http.getString()</code></dt>
+          <dd>仅作对照。需要正文时，在 GET 后、end 前无参读取，整个正文占用内存。只查跳转目标时省略。</dd>
+          <dt><code>http.end()</code></dt>
+          <dd>无参数，返回 void。读完所需字段就结束这次请求并清理资源，第二次请求也要收尾。</dd>
+        </dl>
+        </section>
+        <section id="http-client-once">
+          <h3>联网后执行一轮 GET</h3>
+          <p>在 setup() 中先用 <code>Serial.begin(115200)</code> 打开串口并按<a href="#wifi">Wi-Fi 连接步骤</a>启动联网。把下方头文件放在文件顶部，函数放在 loop() 前。每次请求各建一个局部对象。</p>
+          <figure>
+            <figcaption>文件顶部与全局函数 · 仅对已确认的 LuCI 入口跟随一次，整理改写</figcaption>
+            <pre><code>#include &lt;Arduino.h&gt;
+#include &lt;WiFi.h&gt;
+#include &lt;HTTPClient.h&gt;
+
+void checkGatewayOnce() {
+    static bool attempted = false;
+    if (attempted || WiFi.status() != WL_CONNECTED) return;
+    IPAddress ip = WiFi.gatewayIP();
+    if (ip == IPAddress(0, 0, 0, 0)) return;
+    attempted = true;
+
+    String origin = "http://" + ip.toString();
+    String url = origin + "/";
+    HTTPClient http;
+    bool ready = http.begin(url);
+    Serial.printf("begin=%d\n", int(ready));
+    if (!ready) return;
+
+    int first = http.GET();
+    Serial.printf("root=%d\n", first);
+    String location = http.getLocation();
+    http.end();
+    if (first != 302) return;
+
+    String path = "/cgi-bin/luci/";
+    String target = origin + path;
+    if (location != path &amp;&amp; location != target) {
+        Serial.println("Location missing or unexpected");
+        return;
+    }
+
+    HTTPClient next;
+    if (!next.begin(target)) {
+        Serial.println("second begin failed");
+        return;
+    }
+    int second = next.GET();
+    Serial.printf("LuCI=%d\n", second);
+    next.end();
+}</code></pre>
+          </figure>
+          <figure>
+            <figcaption>原工程 loop() 内插入 · 放在 Wi-Fi 状态更新之后，定时刷屏判断之外</figcaption>
+            <pre><code>checkGatewayOnce();</code></pre>
+          </figure>
+          <p>检查串口是否只输出一轮。已观察到初始化为 1、根路径为 302、LuCI 为 403。若根路径直接返回 200，函数按设计停止。未看到第二次状态码时，先看第一次状态和跳转地址检查提示。此改写未另行上板。</p>
+        </section>
+        <section id="http-client-questions">
+          <h3>常见问题</h3>
+          <details><summary>begin 返回 1，为什么 GET 仍可能失败？</summary><p>初始化阶段只准备请求参数。发送、等待和接收发生在 GET 调用中。若返回负数，先检查网络和目标服务能否连接。</p></details>
+          <details><summary>正文里没有链接，怎样找到下一页？</summary><p>用 getLocation() 取响应头。若返回的是以单个斜杠开头的根相对路径，就在原协议和主机后接上它。不要在完整 URL 前再拼一次网关。</p></details>
+          <details><summary>第二次收到 403，跳转失败了吗？</summary><p>第二个请求已经得到响应。检查目标路径和访问权限。LuCI 可能要求登录，403 本身无法证明原因，也不能据此判定登录成功。</p></details>
+          <details><summary>断线恢复后为什么没有再请求？</summary><p>函数内的 static 标记会跨循环保留。只有拿到有效网关后才消耗本次启动的尝试机会，随后即使请求失败也会保持该标记。重启后可以再观察一轮。</p></details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#wifi">Wi-Fi 连接与重连</a>
+          <a href="#variables">变量作用域与 static</a>
+          <a href="#serial">串口调试与格式化输出</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261227-http-get"><time datetime="2026-12-27">12.27</time> 从网关根路径跟到 LuCI</a>
         </nav>
       </article>
 
