@@ -167,6 +167,74 @@ if (refresh) reflashOLED(info, currentPage);</code></pre>
         </nav>
       </article>
 
+      <article id="color-display" class="recipe" data-group="外设使用" data-keys="SPI · IPS · 彩色屏幕 · 动画 · 帧率 · FPS · 电子鱼缸 · 棱镜 · 潜水猫">
+        <header>
+          <h2>彩屏动画与刷新速度</h2>
+          <p>用固定画面、单个角色和可控的输入，分别检查屏幕、动画和数据更新。</p>
+        </header>
+        <section id="color-display-panel">
+          <h3>用测试图分清方向、偏移和颜色</h3>
+          <p>讨论中的原型是 0.96 英寸彩屏，竖向标作 80 × 160，横放后按宽 160、高 80 规划。先核对模块资料中的控制器、接口和引脚，再选 SPI 显示库及初始化参数。原来单色 OLED 的接线和对象定义不能直接套用。</p>
+          <p>验证时先画满屏边框，给四角加不同标记，再画红、绿、蓝色块。边框缺一侧就检查有效区域和起始偏移，角标位置不对就核对旋转方向，颜色互换则检查颜色顺序。这些是检查方法，尚无实屏结果。</p>
+        </section>
+        <section id="color-display-rate">
+          <h3>数据多久更新一次，角色多久画一帧</h3>
+          <p>方案中网速约每秒更新一次，温湿度暂按每 5 秒更新。两次采样之间仍要推进动画。例如目标为每秒 20 帧时，平均每帧只有 50 毫秒，要把绘制和传到屏幕的时间一起算进去。只在收到新网速时才画一帧，动作就会一秒跳一次。</p>
+          <p>先让单个角色以固定速度移动，记录一段时间内真正完成显示传输的帧数，除以经过的秒数，同时留意是否有停顿。再用模拟输入分别检查空闲、忙碌和离线。20 帧是初步目标，电脑预览无法给出板上的测量值。</p>
+        </section>
+        <section id="color-display-optics">
+          <h3>常见问题</h3>
+          <details><summary>正面看画面正常，装上棱镜还要检查什么？</summary>
+            <p>屏幕朝上放置后，从预定观察方向看带箭头和文字的测试图。先看文字是否反向、箭头朝向是否正确，再看四角能否同时看全。</p>
+            <p>根据实际可见范围确定角色大小和位置，再评估是否需要换方屏。候选的 240 × 240 屏、棱镜尺寸和外壳空间均未定型。</p>
+          </details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#drawing">U8g2 文字、图形与曲线</a>
+          <a href="#timing">millis() 非阻塞定时</a>
+          <a href="#ble">BLE 温湿度广播</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261229-color-display"><time datetime="2026-12-29">12.29</time> 从游动的小鱼到随网速变化的角色</a>
+        </nav>
+      </article>
+
+      <article id="motion" class="recipe" data-group="外设使用" data-keys="摇晃 · 翻页 · 加速度计 · 陀螺仪 · 三轴 · HW-123 · MPU6050 · I²C">
+        <header>
+          <h2>加速度计与摇晃翻页</h2>
+          <p>区分加速度与角速度，再把一串连续的运动读数归为一次翻页。</p>
+        </header>
+        <section id="motion-signal">
+          <h3>摇动和转动看哪组读数</h3>
+          <p>加速度计能反映来回移动时的加速和减速，静放时也会测到重力。陀螺仪测的是角速度。保持朝向来回移动时，角速度可能很小。要识别摇晃，先比较三轴加速度随时间的变化。</p>
+          <p>目前只讨论了方案。HW-123 是辨认模块的线索，芯片是否为 MPU6050 待确认。若确认使用 I²C，与 OLED 共用总线前要核对供电、信号电平和地址。可对比接入前后的扫描结果，再按芯片资料核对身份。扫描有应答只能说明该地址有设备响应。</p>
+        </section>
+        <section id="motion-event">
+          <h3>先数动作，再接到页号</h3>
+          <p>先记录静放、正常拿起和刻意摇晃时的三轴变化，比较幅度与持续时间。拿起设备也会改变重力在各轴的分量，单看某一轴的一次读数容易混淆这两种动作。</p>
+          <p>讨论中的做法是确认一次摇晃后只报一个事件，等运动平息再允许下一次触发。原有按键和摇晃都交给同一处修改页号、重画当前数据。按键的消抖时间不能直接当作摇晃间隔，具体数值要根据连续采样确定。</p>
+        </section>
+        <section id="motion-check">
+          <h3>常见问题</h3>
+          <details><summary>怎样分清没有触发和一次摇动翻了两页？</summary>
+            <p>分别记录事件计数和页号。即使页号没有变化，计数增加两次也能暴露重复触发。</p>
+            <p>验证目标是静放和正常拿起不触发，一次摇晃只计一次，恢复稳定后再摇能再计一次。最后复查原按键仍能切页。以上均待实测。</p>
+          </details>
+        </section>
+        <nav class="connections" aria-label="关联知识">
+          <h3>关联知识</h3>
+          <a href="#buttons">GPIO 按键与消抖</a>
+          <a href="#i2c">I²C 总线与地址扫描</a>
+          <a href="#oled">OLED 接线与初始化</a>
+        </nav>
+        <nav class="history" aria-label="学习记录">
+          <h3>学习记录</h3>
+          <a href="hardware_learning.html#d20261229-motion"><time datetime="2026-12-29">12.29</time> 让摇晃和按键共用一次翻页动作</a>
+        </nav>
+      </article>
+
       <article id="buttons" class="recipe" data-group="外设使用" data-keys="INPUT_PULLUP · digitalRead() · 边沿 · buttonPressed · initButton · 消抖 · 矩阵按键">
         <header>
           <h2>GPIO 按键与消抖</h2>
